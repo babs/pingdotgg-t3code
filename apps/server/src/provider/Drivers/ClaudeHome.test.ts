@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import {
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
+  makeClaudeCredentialKey,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
@@ -19,8 +20,9 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
     it.effect("resolves configured Claude HOME and stamps continuation/cache keys with it", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
-        const homePath = "~/.claude-work";
-        const resolved = path.resolve(NodeOS.homedir(), ".claude-work");
+        // A home that cannot exist: the key resolves real paths, so a developer's own ~/.claude-work would leak in.
+        const homePath = "~/.t3-test-claude-home-missing";
+        const resolved = path.resolve(NodeOS.homedir(), ".t3-test-claude-home-missing");
 
         expect(yield* resolveClaudeHomePath({ homePath })).toBe(resolved);
         expect((yield* makeClaudeEnvironment({ homePath })).CLAUDE_CONFIG_DIR).toBe(resolved);
@@ -45,6 +47,41 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         const explicit = path.resolve(NodeOS.homedir(), ".claude-work");
         expect(yield* resolveClaudeHomePath({ homePath: "~/.claude-work" }, environment)).toBe(
           explicit,
+        );
+      }),
+    );
+
+    it.effect("groups homes that share one projects/ store and keeps other homes apart", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-homes-" }),
+        );
+        const main = path.join(root, "main");
+        const work = path.join(root, "work");
+        const isolated = path.join(root, "isolated");
+        const linked = path.join(root, "linked");
+        yield* fileSystem.makeDirectory(path.join(main, "projects"), { recursive: true });
+        yield* fileSystem.makeDirectory(work);
+        yield* fileSystem.symlink(path.join(main, "projects"), path.join(work, "projects"));
+        yield* fileSystem.makeDirectory(isolated);
+        yield* fileSystem.symlink(isolated, linked);
+
+        const shared = `claude:home:${path.join(main, "projects")}`;
+        expect(yield* makeClaudeContinuationGroupKey({ homePath: main })).toBe(shared);
+        expect(yield* makeClaudeContinuationGroupKey({ homePath: work })).toBe(shared);
+        expect(yield* makeClaudeContinuationGroupKey({ homePath: isolated })).toBe(
+          `claude:home:${isolated}`,
+        );
+        expect(yield* makeClaudeContinuationGroupKey({ homePath: linked })).toBe(
+          `claude:home:${isolated}`,
+        );
+        // Sharing transcripts must not merge sign-ins: logging out of one home would stop the other.
+        expect(yield* makeClaudeCredentialKey({ homePath: main })).toBe(`claude:home:${main}`);
+        expect(yield* makeClaudeCredentialKey({ homePath: work })).toBe(`claude:home:${work}`);
+        expect(yield* makeClaudeCredentialKey({ homePath: linked })).toBe(
+          `claude:home:${isolated}`,
         );
       }),
     );
