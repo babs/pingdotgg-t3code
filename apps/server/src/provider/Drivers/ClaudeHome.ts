@@ -157,15 +157,31 @@ export const makeClaudeContinuationGroupKey = Effect.fn("makeClaudeContinuationG
     environment?: NodeJS.ProcessEnv,
   ): Effect.fn.Return<string, never, Path.Path | FileSystem.FileSystem> {
     const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const resolvedHomePath = yield* resolveClaudeHomePath(config, environment);
-    // Two instances that reach one Claude home through a symlink share sessions, so they can resume.
-    // Only the key uses the real path: the spawn keeps the literal path, which names the Keychain login.
-    const canonicalHomePath = yield* fileSystem
-      .realPath(resolvedHomePath)
-      .pipe(Effect.orElseSucceed(() => resolvedHomePath));
-    return `claude:home:${canonicalHomePath}`;
+    // Resume reads <home>/projects/<slug>/<id>.jsonl, so homes whose projects/ resolve to one
+    // directory share sessions, even with separate logins. Only the key uses the real path: the
+    // spawn keeps the literal path, which names the Keychain login.
+    const canonicalPath = yield* fileSystem.realPath(path.join(resolvedHomePath, "projects")).pipe(
+      Effect.catch(() => fileSystem.realPath(resolvedHomePath)),
+      Effect.orElseSucceed(() => resolvedHomePath),
+    );
+    return `claude:home:${canonicalPath}`;
   },
 );
+
+/** The login lives in the home itself, so homes that only share projects/ keep separate sign-ins. */
+export const makeClaudeCredentialKey = Effect.fn("makeClaudeCredentialKey")(function* (
+  config: Pick<ClaudeSettings, "homePath">,
+  environment?: NodeJS.ProcessEnv,
+): Effect.fn.Return<string, never, Path.Path | FileSystem.FileSystem> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const resolvedHomePath = yield* resolveClaudeHomePath(config, environment);
+  const canonicalHomePath = yield* fileSystem
+    .realPath(resolvedHomePath)
+    .pipe(Effect.orElseSucceed(() => resolvedHomePath));
+  return `claude:home:${canonicalHomePath}`;
+});
 
 export const makeClaudeCapabilitiesCacheKey = Effect.fn("makeClaudeCapabilitiesCacheKey")(
   function* (
