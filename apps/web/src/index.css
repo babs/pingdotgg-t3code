@@ -771,6 +771,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   body[data-citation-comment-highlights] ::highlight(t3-assistant-citation-comment) {
     background-color: color-mix(in oklab, var(--primary) 45%, transparent);
   }
+  [data-citation-draft-highlights]::highlight(t3-assistant-citation-draft),
+  [data-citation-draft-highlights] ::highlight(t3-assistant-citation-draft) {
+    background-color: color-mix(in oklab, var(--primary) 16%, transparent);
+  }
   :root {
     /* Keep the original T3 Code artwork palettes as the defaults. Built-in
        themes override them with their own pigments in the components layer. */
