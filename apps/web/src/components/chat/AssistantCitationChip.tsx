@@ -12,6 +12,7 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type FocusEvent as ReactFocusEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
@@ -23,6 +24,7 @@ import {
   assistantCitationNavigation,
   assistantCitationRoute,
 } from "../../lib/assistantCitationNavigation";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
@@ -37,13 +39,68 @@ import { observeAssistantCitationCommentSource } from "./AssistantCitationSource
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { textDirection } from "~/textDirection";
 
+/** Paints the quoted text while a link to it is hovered or keyboard-focused, without scrolling. */
+function useCitationSourcePreview(citation: AssistantCitation) {
+  const view = useOwnerWindow();
+  const previewRef = useRef({
+    hovered: false,
+    focused: false,
+    painted: null as AssistantCitation | null,
+    stop: null as (() => void) | null,
+  });
+  const sync = () => {
+    const preview = previewRef.current;
+    const wanted = preview.hovered || preview.focused;
+    if (preview.stop && wanted && preview.painted === citation) return;
+    preview.stop?.();
+    preview.stop = null;
+    if (!wanted) return;
+    const anchor = findAssistantCitationSourceAnchor(view.document, citation);
+    if (!anchor) return;
+    preview.painted = citation;
+    preview.stop = observeAssistantCitationCommentSource({
+      anchor,
+      citation,
+      onUnavailable: () => {
+        preview.stop = null;
+      },
+    });
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the source highlight if the link unmounts while hovered
+  useEffect(() => {
+    const preview = previewRef.current;
+    return () => preview.stop?.();
+  }, []);
+  return {
+    onPointerEnter: () => {
+      previewRef.current.hovered = true;
+      sync();
+    },
+    onPointerLeave: () => {
+      previewRef.current.hovered = false;
+      sync();
+    },
+    // A click also focuses the link; only keyboard focus should keep the highlight.
+    onFocus: (event: ReactFocusEvent<HTMLAnchorElement>) => {
+      previewRef.current.focused = event.currentTarget.matches(":focus-visible");
+      sync();
+    },
+    onBlur: () => {
+      previewRef.current.focused = false;
+      sync();
+    },
+  };
+}
+
 function useCitationSourceLinkProps(citation: AssistantCitation) {
   const navigate = useNavigate();
   const sourceThread = useQuietThreadShell(
     scopeThreadRef(citation.environmentId, citation.threadId),
   );
+  const previewProps = useCitationSourcePreview(citation);
   return {
     ...assistantCitationRoute(citation, sourceThread),
+    ...previewProps,
     "data-markdown-copy": serializeAssistantCitation(citation),
     onClick: (event: ReactMouseEvent<HTMLAnchorElement>) => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
