@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
-import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   captureAssistantTextSelection,
@@ -18,10 +18,10 @@ import {
   resolveSelectionToolbarMaxWidth,
   resolveSelectionToolbarPosition,
 } from "~/lib/selectionActions";
-import { useOwnerWindow } from "~/lib/ownerWindow";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { Button } from "../ui/button";
 import { usePortalContainer } from "../ui/portal-container";
-import { BackgroundThreadContext } from "./backgroundThread";
+import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 
 export function AssistantSelectionToolbar({
   viewport,
@@ -52,6 +52,7 @@ export function AssistantSelectionToolbar({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
   const backgroundThread = use(BackgroundThreadContext);
+  const hiddenThread = use(HiddenThreadContext);
   const gt = useGT();
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
@@ -74,11 +75,44 @@ export function AssistantSelectionToolbar({
     toolbar.style.top = `${position.y}px`;
   });
 
+  const canCiteAtOnce = useEffectEvent(() => !hiddenThread && onCite !== undefined);
+  const citeAtOnce = useEffectEvent(
+    (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => {
+      if (
+        hiddenThread ||
+        citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH ||
+        !onCite?.(citation, sourceAnchor)
+      ) {
+        return false;
+      }
+      view.getSelection()?.removeAllRanges();
+      return true;
+    },
+  );
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document selectionchange and keydown to track text selections in the viewport
   useEffect(() => {
     if (!viewport) return;
     const clear = () => setSelection(null);
+    // A selection started by a double-click (a word, or words dragged from it) is cited on release.
+    // Code keeps its toolbar: a double-click there usually means copying an identifier or path.
+    let doubleClick = false;
+    // A key ends the gesture: Shift+Arrow turns it into a keyboard selection.
+    const endGesture = () => {
+      doubleClick = false;
+    };
+    const armDoubleClick = (event: MouseEvent) => {
+      const target = event.target;
+      doubleClick =
+        event.button === 0 &&
+        event.detail === 2 &&
+        isElementOfAnyWindow(target) &&
+        viewport.contains(target) &&
+        !target.closest("code, pre, button, [role=button]");
+    };
     const update = () => {
+      const citeNow = doubleClick && canCiteAtOnce();
+      endGesture();
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
       const messageId = captured?.source.dataset.assistantCitationSource;
@@ -138,10 +172,10 @@ export function AssistantSelectionToolbar({
         clear();
         return;
       }
-      setSelection({
+      const next = {
         sourceAnchor: { source: captured.source, range: captured.range, viewport },
         citation: {
-          version: 1,
+          version: 1 as const,
           ...threadRef,
           messageId: MessageId.make(messageId),
           ...captured.selector,
@@ -152,7 +186,12 @@ export function AssistantSelectionToolbar({
           // The message's own edge, so every selection in it shows the actions in one column.
           anchorLeft: captured.source.getBoundingClientRect().left,
         },
-      });
+      };
+      if (citeNow && citeAtOnce(next.citation, next.sourceAnchor)) {
+        clear();
+        return;
+      }
+      setSelection(next);
     };
     const actions = observeSelectionActions({
       element: viewport,
@@ -187,7 +226,11 @@ export function AssistantSelectionToolbar({
     // Tab belongs to the foreground chat; a background timeline only follows its selection.
     if (!backgroundThread) view.document.addEventListener("keydown", focusActions, true);
     view.document.addEventListener("selectionchange", actions.selectionChanged);
+    view.document.addEventListener("mousedown", armDoubleClick, true);
+    view.document.addEventListener("keydown", endGesture, true);
     return () => {
+      view.document.removeEventListener("mousedown", armDoubleClick, true);
+      view.document.removeEventListener("keydown", endGesture, true);
       view.document.removeEventListener("keydown", focusActions, true);
       view.document.removeEventListener("selectionchange", actions.selectionChanged);
       actions.dispose();
