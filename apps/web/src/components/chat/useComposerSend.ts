@@ -79,7 +79,7 @@ import { newMessageId, newThreadId } from "~/lib/utils";
 import { planAdvanceToNextThread } from "../../advanceToNextThread";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import { buildThreadRouteParams, threadRouteHref } from "../../threadRoutes";
 import {
   beginBackgroundDraftSubmissionByRef,
   clearBackgroundDraftSubmissionByRef,
@@ -1824,6 +1824,7 @@ export function useComposerSend(input: ComposerSendInput) {
               type: "success",
               title: m(msg("Started in background")),
               timeout: 5_000,
+              data: { actionHref: threadRouteHref(backgroundThreadRef) },
               actionProps: {
                 children: m(msg({ context: "verb, opens the background thread" })`Open`),
                 onClick: () => {

@@ -58,6 +58,7 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { threadRouteHref } from "../threadRoutes";
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
@@ -317,6 +318,7 @@ export function startThreadNotifications(
         description: thread.title,
         data: {
           hideCopyButton: true,
+          actionHref: threadRouteHref({ environmentId, threadId: thread.id }),
           leadingIcon:
             kind === "completion" ? (
               <CircleCheckIcon aria-hidden className="size-4 text-success-foreground" />
