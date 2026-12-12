@@ -33,6 +33,7 @@ import {
   type AssistantCitationSpeechTarget,
 } from "./AssistantCitationCommentEditor";
 import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";
+import { retainDraftCitationHighlight } from "./assistantCitationDraftHighlights";
 import { observeAssistantCitationCommentSource } from "./AssistantCitationSource";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { textDirection } from "~/textDirection";
@@ -212,6 +213,12 @@ export function AssistantCitationChip({
   const commentOpen = commentEditor?.open ?? false;
   const sourceAnchor = commentEditor?.sourceAnchor;
   const activeSourceAnchor = sourceAnchor === unavailableSourceAnchor ? undefined : sourceAnchor;
+  const inDraft = commentEditor !== undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- paints the quoted source in the timeline DOM while this chip sits in a draft
+  useEffect(
+    () => (inDraft ? retainDraftCitationHighlight(citation) : undefined),
+    [citation, inDraft],
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the uncommitted comment draft held in a ref once the parent closes the comment editor
   useEffect(() => {
     if (!commentOpen) draftCommentRef.current = null;
