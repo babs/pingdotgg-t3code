@@ -42,6 +42,7 @@ import { textDirection } from "~/textDirection";
 
 /** Paints the quoted text while a link to it is hovered or keyboard-focused, without scrolling. */
 function useCitationSourcePreview(citation: AssistantCitation) {
+  const view = useOwnerWindow();
   const previewRef = useRef({
     hovered: false,
     focused: false,
@@ -55,7 +56,7 @@ function useCitationSourcePreview(citation: AssistantCitation) {
     preview.stop?.();
     preview.stop = null;
     if (!wanted) return;
-    const anchor = findAssistantCitationSourceAnchor(document, citation);
+    const anchor = findAssistantCitationSourceAnchor(view.document, citation);
     if (!anchor) return;
     preview.painted = citation;
     preview.stop = observeAssistantCitationCommentSource({
@@ -69,7 +70,10 @@ function useCitationSourcePreview(citation: AssistantCitation) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the source highlight if the link unmounts while hovered
   useEffect(() => {
     const preview = previewRef.current;
-    return () => preview.stop?.();
+    return () => {
+      preview.stop?.();
+      preview.stop = null;
+    };
   }, []);
   return {
     onPointerEnter: () => {
@@ -280,8 +284,8 @@ export function AssistantCitationChip({
   const inDraft = commentEditor !== undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- paints the quoted source in the timeline DOM while this chip sits in a draft
   useEffect(
-    () => (inDraft ? retainDraftCitationHighlight(citation) : undefined),
-    [citation, inDraft],
+    () => (inDraft ? retainDraftCitationHighlight(citation, view.document) : undefined),
+    [citation, inDraft, view],
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the uncommitted comment draft held in a ref once the parent closes the comment editor
   useEffect(() => {

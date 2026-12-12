@@ -21,7 +21,7 @@ import {
   resolveSelectionToolbarMaxWidth,
   resolveSelectionToolbarPosition,
 } from "~/lib/selectionActions";
-import { useOwnerWindow } from "~/lib/ownerWindow";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { Button } from "../ui/button";
 import { usePortalContainer } from "../ui/portal-container";
@@ -120,11 +120,44 @@ export function AssistantSelectionToolbar({
     toolbar.style.top = `${position.y}px`;
   });
 
+  const canCiteAtOnce = useEffectEvent(() => !hiddenThread && onCite !== undefined);
+  const citeAtOnce = useEffectEvent(
+    (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => {
+      if (
+        hiddenThread ||
+        citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH ||
+        !onCite?.(citation, sourceAnchor)
+      ) {
+        return false;
+      }
+      view.getSelection()?.removeAllRanges();
+      return true;
+    },
+  );
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document selectionchange and keydown to track text selections in the viewport
   useEffect(() => {
     if (!viewport) return;
     const clear = () => setSelection(null);
+    // A selection started by a double-click (a word, or words dragged from it) is cited on release.
+    // Code keeps its toolbar: a double-click there usually means copying an identifier or path.
+    let doubleClick = false;
+    // A key ends the gesture: Shift+Arrow turns it into a keyboard selection.
+    const endGesture = () => {
+      doubleClick = false;
+    };
+    const armDoubleClick = (event: MouseEvent) => {
+      const target = event.target;
+      doubleClick =
+        event.button === 0 &&
+        event.detail === 2 &&
+        isElementOfAnyWindow(target) &&
+        viewport.contains(target) &&
+        !target.closest("code, pre, button, [role=button]");
+    };
     const update = () => {
+      const citeNow = doubleClick && canCiteAtOnce();
+      endGesture();
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
       const messageId = captured?.source.dataset.assistantCitationSource;
@@ -184,10 +217,10 @@ export function AssistantSelectionToolbar({
         clear();
         return;
       }
-      setSelection({
+      const next = {
         sourceAnchor: { source: captured.source, range: captured.range, viewport },
         citation: {
-          version: 1,
+          version: 1 as const,
           ...threadRef,
           messageId: MessageId.make(messageId),
           ...captured.selector,
@@ -198,7 +231,12 @@ export function AssistantSelectionToolbar({
           // The message's own edge, so every selection in it shows the actions in one column.
           anchorLeft: captured.source.getBoundingClientRect().left,
         },
-      });
+      };
+      if (citeNow && citeAtOnce(next.citation, next.sourceAnchor)) {
+        clear();
+        return;
+      }
+      setSelection(next);
     };
     const actions = observeSelectionActions({
       element: viewport,
@@ -212,7 +250,11 @@ export function AssistantSelectionToolbar({
     // Cite belongs to whichever visible timeline owns the selection; Tab stays foreground-only.
     if (!hiddenThread) view.document.addEventListener("keydown", handleKeyDown, true);
     view.document.addEventListener("selectionchange", actions.selectionChanged);
+    view.document.addEventListener("mousedown", armDoubleClick, true);
+    view.document.addEventListener("keydown", endGesture, true);
     return () => {
+      view.document.removeEventListener("mousedown", armDoubleClick, true);
+      view.document.removeEventListener("keydown", endGesture, true);
       view.document.removeEventListener("keydown", handleKeyDown, true);
       view.document.removeEventListener("selectionchange", actions.selectionChanged);
       actions.dispose();
