@@ -23879,5 +23879,16 @@
   "db7510b9fd01d062": "Remplacements",
   "4b0d04596075e4c8": "Chaque dépôt utilise le compte par défaut. Ajoutez un remplacement pour utiliser un autre identifiant pour un propriétaire ou un dépôt.",
   "1c62629150f90c20": "Tous les dépôts de ce propriétaire",
-  "d474542c17ada902": "Ajouter un remplacement"
+  "d474542c17ada902": "Ajouter un remplacement",
+  "05fac5d02583f029": "Activité récente",
+  "6e13b1ea402c40ca": "Attention d’abord",
+  "d0e3cb8f74050f29": "Activité la plus ancienne",
+  "17b859921fce5ab1": "Créés récemment",
+  "cffbc025b3231bd6": "Manuel (par défaut)",
+  "22df1a632255e43f": "Disposition de la barre latérale",
+  "4cd343414fdf5bba": "Trier les fils",
+  "b5923ac479067043": ["Trier les fils : ", ["sort"]],
+  "fe0190f4f53ba595": "Fancy",
+  "2e3f800399434765": "Boring",
+  "2ceb5dea10ff1900": "Trier les fils"
 }

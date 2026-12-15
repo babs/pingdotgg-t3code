@@ -1,11 +1,25 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowUpDownIcon,
+  ChartNoAxesColumnIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
-import { T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import {
+  isSidebarActiveSortMode,
+  type SidebarActiveSortMode,
+} from "@t3tools/client-runtime/state/thread-sort";
 
 import { useAtomValue } from "@effect/atom-react";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import {
+  updateClientSettings,
+  useClientSettings,
+  useEnvironmentIdentificationMode,
+} from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -27,6 +41,17 @@ import {
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuTrigger,
+} from "../ui/menu";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import {
   SidebarFooter,
   SidebarMenu,
   SidebarMenuButton,
@@ -44,7 +69,19 @@ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
+import { useUiStateStore } from "../../uiStateStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+const SIDEBAR_SORT_OPTIONS = [
+  { value: "recent", label: msg("Recent activity") },
+  { value: "attention", label: msg("Attention first") },
+  { value: "oldest", label: msg("Oldest activity") },
+  { value: "created", label: msg("Newest created") },
+  { value: "manual", label: msg("Manual (default)") },
+] as const satisfies ReadonlyArray<{
+  readonly value: SidebarActiveSortMode;
+  readonly label: string;
+}>;
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -96,9 +133,97 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           </div>
         ) : null}
       </div>
+      <SidebarViewControls onBackdrop={backdropVariant !== null} />
     </div>
   );
 });
+
+function SidebarViewControls({ onBackdrop }: { onBackdrop: boolean }) {
+  const gt = useGT();
+  const m = useMessages();
+  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const activeSortMode = useUiStateStore((store) => store.sidebarActiveSortMode);
+  const setSidebarActiveSortMode = useUiStateStore((store) => store.setSidebarActiveSortMode);
+  const activeSortOption =
+    SIDEBAR_SORT_OPTIONS.find((option) => option.value === activeSortMode) ??
+    SIDEBAR_SORT_OPTIONS[SIDEBAR_SORT_OPTIONS.length - 1]!;
+  const activeSortLabel = m(activeSortOption.label);
+
+  return (
+    <div className="relative z-10 flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+      <ToggleGroup
+        aria-label={gt`Sidebar layout`}
+        value={[boringSidebarEnabled ? "boring" : "fancy"]}
+        onValueChange={(next) => {
+          const selected = next[0];
+          if (selected === "fancy" || selected === "boring") {
+            void updateClientSettings({ boringSidebarEnabled: selected === "boring" });
+          }
+        }}
+      >
+        <Toggle value="fancy">
+          <T context="sidebar layout mode">Fancy</T>
+        </Toggle>
+        <Toggle value="boring">
+          <T context="sidebar layout mode">Boring</T>
+        </Toggle>
+      </ToggleGroup>
+      <Menu>
+        <SharedTooltipTrigger
+          render={
+            <MenuTrigger
+              render={
+                <Button
+                  aria-label={gt`Sort threads`}
+                  className={cn(
+                    "[-webkit-app-region:no-drag]",
+                    onBackdrop && "relative top-auto translate-y-0",
+                  )}
+                  size="icon-sm"
+                  variant={onBackdrop ? "media-navigation" : "ghost-muted"}
+                />
+              }
+            />
+          }
+          label={gt`Sort threads: ${{ sort: activeSortLabel }}`}
+          side="bottom"
+        >
+          <ArrowUpDownIcon className="size-3.5" />
+          {activeSortMode !== "manual" ? (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-primary"
+            />
+          ) : null}
+        </SharedTooltipTrigger>
+        <MenuPopup align="end">
+          <MenuGroup>
+            <MenuGroupLabel>
+              <T>Sort threads</T>
+            </MenuGroupLabel>
+            <MenuRadioGroup
+              value={activeSortMode}
+              onValueChange={(value) => {
+                if (isSidebarActiveSortMode(value)) {
+                  setSidebarActiveSortMode(value);
+                }
+              }}
+            >
+              {SIDEBAR_SORT_OPTIONS.map((option) => (
+                <MenuRadioItem key={option.value} value={option.value} closeOnClick>
+                  <span className="flex items-center gap-2">
+                    <span className="flex-1">{m(option.label)}</span>
+                    <MenuRadioItemIndicator />
+                  </span>
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuGroup>
+        </MenuPopup>
+      </Menu>
+    </div>
+  );
+}
 
 export function SidebarBrandWidthProbe({
   isElectron,

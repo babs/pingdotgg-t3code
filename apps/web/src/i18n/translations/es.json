@@ -23771,5 +23771,16 @@
   "db7510b9fd01d062": "Anulaciones",
   "4b0d04596075e4c8": "Todos los repositorios usan la cuenta predeterminada. Añade una anulación para usar otro inicio de sesión en un propietario o repositorio.",
   "1c62629150f90c20": "Todos los repositorios de este propietario",
-  "d474542c17ada902": "Añadir anulación"
+  "d474542c17ada902": "Añadir anulación",
+  "05fac5d02583f029": "Recent activity",
+  "6e13b1ea402c40ca": "Attention first",
+  "d0e3cb8f74050f29": "Oldest activity",
+  "17b859921fce5ab1": "Newest created",
+  "cffbc025b3231bd6": "Manual (default)",
+  "22df1a632255e43f": "Sidebar layout",
+  "4cd343414fdf5bba": "Sort threads",
+  "b5923ac479067043": ["Sort threads: ", ["sort"]],
+  "fe0190f4f53ba595": "Fancy",
+  "2e3f800399434765": "Boring",
+  "2ceb5dea10ff1900": "Sort threads"
 }

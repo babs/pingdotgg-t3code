@@ -22516,5 +22516,16 @@
   "db7510b9fd01d062": "재정의",
   "4b0d04596075e4c8": "모든 저장소가 기본 계정을 사용합니다. 소유자나 저장소별로 다른 로그인을 사용하려면 재정의를 추가하세요.",
   "1c62629150f90c20": "이 소유자의 모든 저장소",
-  "d474542c17ada902": "재정의 추가"
+  "d474542c17ada902": "재정의 추가",
+  "05fac5d02583f029": "Recent activity",
+  "6e13b1ea402c40ca": "Attention first",
+  "d0e3cb8f74050f29": "Oldest activity",
+  "17b859921fce5ab1": "Newest created",
+  "cffbc025b3231bd6": "Manual (default)",
+  "22df1a632255e43f": "Sidebar layout",
+  "4cd343414fdf5bba": "Sort threads",
+  "b5923ac479067043": ["Sort threads: ", ["sort"]],
+  "fe0190f4f53ba595": "Fancy",
+  "2e3f800399434765": "Boring",
+  "2ceb5dea10ff1900": "Sort threads"
 }
