@@ -27,10 +27,12 @@ import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
+  sortActiveThreadsByMode,
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
   sortSettledThreads,
   type SettledThreadTimestampInput,
+  type SidebarActiveSortMode,
 } from "./threadSort.ts";
 
 export const THREAD_LIST_SETTLED_INITIAL_COUNT = 10;
@@ -197,6 +199,9 @@ export type PartitionableThread = Pick<
   | "updatedAt"
   | "activeOrderKey"
 > & {
+  readonly blockedOnThreadWait?: EnvironmentThreadShell["blockedOnThreadWait"] | undefined;
+  readonly connectionPhase?: EnvironmentThreadShell["connectionPhase"] | undefined;
+  readonly lastVisitedAt?: EnvironmentThreadShell["lastVisitedAt"] | undefined;
   readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
 };
 
@@ -211,6 +216,7 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly workingShelfEnabled?: boolean | undefined;
   /** Boring mode: sort active threads by user's latest message instead of order key. */
   readonly sortActiveBySend?: boolean | undefined;
+  readonly activeSortMode?: SidebarActiveSortMode | undefined;
   readonly isWorking?: ((thread: T) => boolean) | undefined;
   readonly inboxReturnAt?: ((thread: T) => number | undefined) | undefined;
   readonly sortSettled?: ((threads: readonly T[]) => readonly T[]) | undefined;
@@ -290,15 +296,20 @@ export function partitionThreadList<T extends PartitionableThread>(
     input.sortSections?.pinned(pinned) ?? sortPinnedThreadsByOrderKey(pinned),
   );
   // Project folders show flat rows, so hidden groups must not change send order.
-  const activeThreads = input.sortActiveBySend
-    ? sortWorkingThreadsBySend(active)
-    : adjacentGroupMembers(
-        workingShelfEnabled
-          ? sortInboxThreadsByReturn(active, input.inboxReturnAt, visibleThreads)
-          : (input.sortSections?.active(active, visibleThreads) ??
-              sortActiveThreadsByOrderKey(active, undefined, visibleThreads)),
-        true,
-      );
+  const activeThreads =
+    input.activeSortMode !== undefined && input.activeSortMode !== "manual"
+      ? input.sortActiveBySend
+        ? sortActiveThreadsByMode(active, input.activeSortMode)
+        : adjacentGroupMembers(sortActiveThreadsByMode(active, input.activeSortMode), true)
+      : input.sortActiveBySend
+        ? sortWorkingThreadsBySend(active)
+        : adjacentGroupMembers(
+            workingShelfEnabled
+              ? sortInboxThreadsByReturn(active, input.inboxReturnAt, visibleThreads)
+              : (input.sortSections?.active(active, visibleThreads) ??
+                  sortActiveThreadsByOrderKey(active, undefined, visibleThreads)),
+            true,
+          );
   const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(working), true);
   const snoozedByWake = sortSnoozedThreads(snoozed);
   const snoozedThreads = adjacentGroupMembers(snoozedByWake, true);
