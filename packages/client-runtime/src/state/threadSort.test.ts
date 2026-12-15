@@ -1,15 +1,18 @@
-import { RunId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { partitionThreadList, type PartitionableThread } from "./threadList.ts";
 import {
   activeThreadSortKey,
   generateSpreadPinOrderKeys,
   pinOrderKeyBetween,
   planPinnedReorder,
   resolveSettledThreadTimestamp,
+  sortActiveThreadsByMode,
   sortActiveThreadsByOrderKey,
   sortSettledThreads,
   sortThreads,
+  type ActiveSortModeThread,
   type SettledThreadTimestampInput,
   type ThreadSortInput,
 } from "./threadSort.ts";
@@ -198,5 +201,185 @@ describe("sortActiveThreadsByOrderKey", () => {
         (thread) => thread.id,
       ),
     ).toEqual(["brand-new", "newer", "arranged", "older", "saved"]);
+  });
+});
+
+describe("sortActiveThreadsByMode", () => {
+  function activeRow(
+    id: string,
+    overrides: Partial<ActiveSortModeThread> = {},
+  ): ActiveSortModeThread {
+    return {
+      id: ThreadId.make(id),
+      createdAt: "2026-03-09T10:00:00.000Z",
+      updatedAt: "2026-03-09T10:00:00.000Z",
+      latestUserMessageAt: null,
+      latestRun: null,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      hasActionableProposedPlan: false,
+      pendingSubagentRequest: null,
+      pendingGuestMessageCount: 0,
+      runtime: null,
+      remoteWorking: false,
+      ...overrides,
+    };
+  }
+
+  it("orders by recent activity, oldest activity, and newest created", () => {
+    const oldestActiveNewestCreated = activeRow("created-newest", {
+      createdAt: "2026-03-09T12:00:00.000Z",
+      updatedAt: "2026-03-09T12:00:00.000Z",
+    });
+    const freshestByRun = activeRow("freshest-run", {
+      createdAt: "2026-03-09T08:00:00.000Z",
+      updatedAt: "2026-03-09T09:00:00.000Z",
+      latestRun: {
+        runId: RunId.make("run-1"),
+        status: "completed",
+        assistantMessageId: null,
+        requestedAt: "2026-03-09T13:00:00.000Z",
+        startedAt: "2026-03-09T13:01:00.000Z",
+        completedAt: "2026-03-09T14:00:00.000Z",
+      },
+    });
+    const stalest = activeRow("stalest", {
+      createdAt: "2026-03-09T07:00:00.000Z",
+      updatedAt: "2026-03-09T07:30:00.000Z",
+    });
+
+    const rows = [oldestActiveNewestCreated, stalest, freshestByRun];
+    expect(sortActiveThreadsByMode(rows, "recent").map((t) => t.id)).toEqual([
+      "freshest-run",
+      "created-newest",
+      "stalest",
+    ]);
+    expect(sortActiveThreadsByMode(rows, "oldest").map((t) => t.id)).toEqual([
+      "stalest",
+      "created-newest",
+      "freshest-run",
+    ]);
+    expect(sortActiveThreadsByMode(rows, "created").map((t) => t.id)).toEqual([
+      "created-newest",
+      "freshest-run",
+      "stalest",
+    ]);
+  });
+
+  it("ranks attention tiers ahead of recency and tie-breaks within each tier by recent activity", () => {
+    const idleFresh = activeRow("idle-fresh", { updatedAt: "2026-03-09T15:00:00.000Z" });
+    const approvalOld = activeRow("approval-old", {
+      updatedAt: "2026-03-09T08:00:00.000Z",
+      hasPendingApprovals: true,
+    });
+    const failedMid = activeRow("failed-mid", {
+      updatedAt: "2026-03-09T10:00:00.000Z",
+      runtime: { status: "failed", lastErrorClass: null } as ActiveSortModeThread["runtime"],
+    });
+    const unreadDone = activeRow("unread-done", {
+      updatedAt: "2026-03-09T11:00:00.000Z",
+      lastVisitedAt: "2026-03-09T10:00:00.000Z",
+      latestRun: {
+        runId: RunId.make("run-2"),
+        status: "completed",
+        assistantMessageId: null,
+        requestedAt: "2026-03-09T10:30:00.000Z",
+        startedAt: "2026-03-09T10:31:00.000Z",
+        completedAt: "2026-03-09T11:00:00.000Z",
+      },
+    });
+    const working = activeRow("working", {
+      updatedAt: "2026-03-09T14:00:00.000Z",
+      remoteWorking: true,
+    });
+
+    expect(
+      sortActiveThreadsByMode(
+        [idleFresh, working, unreadDone, failedMid, approvalOld],
+        "attention",
+      ).map((t) => t.id),
+    ).toEqual(["approval-old", "failed-mid", "unread-done", "working", "idle-fresh"]);
+  });
+
+  it("keeps pinned threads separate on top when partitioning with activeSortMode", () => {
+    const base = {
+      archivedAt: null,
+      environmentId: EnvironmentId.make("local"),
+      handoff: null,
+      group: null,
+      hasActionableProposedPlan: false,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      interactionMode: "default" as const,
+      latestRun: null,
+      latestUserAuthoredMessageAt: null,
+      latestUserMessageAt: null,
+      lineage: null,
+      pendingGuestMessageCount: 0,
+      pendingSubagentRequest: null,
+      pendingUserInputAt: null,
+      pinOrderKey: null,
+      pinnedAt: null,
+      projectId: ProjectId.make("proj-1"),
+      remoteWorking: false,
+      runtime: null,
+      settledAt: null,
+      settledOverride: null,
+      snoozedAt: null,
+      snoozedUntil: null,
+      unsettledAt: null,
+      activeOrderKey: null,
+    };
+    const makePartitionRow = (
+      id: string,
+      overrides: Partial<PartitionableThread> & { createdAt: string; updatedAt: string },
+    ): PartitionableThread => {
+      const threadId = ThreadId.make(id);
+      return {
+        ...base,
+        ...overrides,
+        id: threadId,
+        lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+      };
+    };
+    const pinnedOld = makePartitionRow("pinned-old", {
+      createdAt: "2026-03-01T00:00:00.000Z",
+      updatedAt: "2026-03-01T00:00:00.000Z",
+      pinnedAt: "2026-03-01T00:00:00.000Z",
+    });
+    const activeOld = makePartitionRow("active-old", {
+      createdAt: "2026-03-09T09:00:00.000Z",
+      updatedAt: "2026-03-09T09:00:00.000Z",
+      latestUserMessageAt: "2026-03-09T09:00:00.000Z",
+      activeOrderKey: "b",
+    });
+    const activeFresh = makePartitionRow("active-fresh", {
+      createdAt: "2026-03-09T08:00:00.000Z",
+      updatedAt: "2026-03-09T15:00:00.000Z",
+      latestUserMessageAt: "2026-03-09T15:00:00.000Z",
+      activeOrderKey: "z",
+    });
+
+    const recentResult = partitionThreadList({
+      threads: [activeOld, pinnedOld, activeFresh],
+      now: "2026-03-09T16:00:00.000Z",
+      activeSortMode: "recent",
+    });
+
+    expect(recentResult.pinnedThreads.map((t) => t.id)).toEqual(["pinned-old"]);
+    expect(recentResult.activeThreads.map((t) => t.id)).toEqual(["active-fresh", "active-old"]);
+
+    const boringOldestResult = partitionThreadList({
+      threads: [activeOld, pinnedOld, activeFresh],
+      now: "2026-03-09T16:00:00.000Z",
+      sortActiveBySend: true,
+      activeSortMode: "oldest",
+    });
+
+    expect(boringOldestResult.pinnedThreads.map((t) => t.id)).toEqual(["pinned-old"]);
+    expect(boringOldestResult.activeThreads.map((t) => t.id)).toEqual([
+      "active-old",
+      "active-fresh",
+    ]);
   });
 });

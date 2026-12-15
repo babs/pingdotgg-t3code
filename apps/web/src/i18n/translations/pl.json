@@ -17295,7 +17295,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -25067,5 +25072,16 @@
   "020d18c320e5dd3f": "Przenieś niżej",
   "f706aecb14cff5d5": ["Wejście: ", ["tokens"], ", ", ["cached"], " z pamięci podręcznej"],
   "4dfea773d58f15a8": ["Wejście: ", ["tokens"]],
-  "a9de1f058a7e1f55": ["Wyjście: ", ["tokens"]]
+  "a9de1f058a7e1f55": ["Wyjście: ", ["tokens"]],
+  "05fac5d02583f029": "Recent activity",
+  "6e13b1ea402c40ca": "Attention first",
+  "d0e3cb8f74050f29": "Oldest activity",
+  "17b859921fce5ab1": "Newest created",
+  "cffbc025b3231bd6": "Manual (default)",
+  "22df1a632255e43f": "Sidebar layout",
+  "4cd343414fdf5bba": "Sort threads",
+  "b5923ac479067043": ["Sort threads: ", ["sort"]],
+  "fe0190f4f53ba595": "Fancy",
+  "2e3f800399434765": "Boring",
+  "2ceb5dea10ff1900": "Sort threads"
 }

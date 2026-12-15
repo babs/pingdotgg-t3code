@@ -6,6 +6,7 @@ import {
   pinOrderKeyBetween,
 } from "@t3tools/shared/pinOrderKey";
 import type { EnvironmentThreadShell } from "./models.ts";
+import { hasUnseenCompletion, resolveThreadListRowStatus } from "./threadStatus.ts";
 
 export { generateSpreadPinOrderKeys, pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 
@@ -483,4 +484,105 @@ export function sortActiveThreadsByOrderKey<T extends ActiveOrderRow>(
       (left.environmentId ?? "").localeCompare(right.environmentId ?? "")
     );
   });
+}
+
+const SIDEBAR_ACTIVE_SORT_MODES = ["manual", "recent", "attention", "oldest", "created"] as const;
+
+export type SidebarActiveSortMode = (typeof SIDEBAR_ACTIVE_SORT_MODES)[number];
+
+export function isSidebarActiveSortMode(value: unknown): value is SidebarActiveSortMode {
+  return (
+    typeof value === "string" && (SIDEBAR_ACTIVE_SORT_MODES as readonly string[]).includes(value)
+  );
+}
+
+export type ActiveSortModeThread = Pick<
+  EnvironmentThreadShell,
+  | "id"
+  | "createdAt"
+  | "updatedAt"
+  | "latestUserMessageAt"
+  | "latestRun"
+  | "hasPendingApprovals"
+  | "hasPendingUserInput"
+  | "hasActionableProposedPlan"
+  | "pendingSubagentRequest"
+  | "pendingGuestMessageCount"
+  | "runtime"
+  | "remoteWorking"
+> & {
+  readonly environmentId?: string | undefined;
+  readonly blockedOnThreadWait?: EnvironmentThreadShell["blockedOnThreadWait"] | undefined;
+  readonly connectionPhase?: EnvironmentThreadShell["connectionPhase"] | undefined;
+  readonly lastVisitedAt?: EnvironmentThreadShell["lastVisitedAt"] | undefined;
+};
+
+function resolveActiveActivityTimestampMs(thread: ActiveSortModeThread): number {
+  const activity = resolveThreadActivityTimestamp(thread);
+  return (
+    (activity !== null ? toSortableTimestamp(activity) : null) ??
+    toSortableTimestamp(thread.createdAt) ??
+    0
+  );
+}
+
+function resolveActiveAttentionPriority(thread: ActiveSortModeThread): number {
+  const status = resolveThreadListRowStatus({
+    hasPendingApprovals: thread.hasPendingApprovals,
+    hasPendingUserInput: thread.hasPendingUserInput,
+    pendingSubagentRequest: thread.pendingSubagentRequest ?? null,
+    pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
+    runtime: thread.runtime,
+    blockedOnThreadWait: thread.blockedOnThreadWait ?? false,
+    connectionPhase: thread.connectionPhase ?? "connected",
+    remoteWorking: thread.remoteWorking,
+    latestRun: thread.latestRun,
+    lastVisitedAt: thread.lastVisitedAt,
+  });
+  if (
+    status === "approval" ||
+    status === "input" ||
+    status === "request" ||
+    status === "limited" ||
+    thread.hasActionableProposedPlan
+  ) {
+    return 0;
+  }
+  if (status === "failed") return 1;
+  if (status === "ready" && hasUnseenCompletion(thread)) return 2;
+  if (status === "working" || status === "preparing" || status === "waiting") return 3;
+  return 4;
+}
+
+export function sortActiveThreadsByMode<T extends ActiveSortModeThread>(
+  threads: readonly T[],
+  mode: Exclude<SidebarActiveSortMode, "manual">,
+): T[] {
+  if (threads.length < 2) return [...threads];
+  const tiebreak = (left: T, right: T) =>
+    left.id.localeCompare(right.id) ||
+    (left.environmentId ?? "").localeCompare(right.environmentId ?? "");
+  const annotated = threads.map((thread) => ({
+    thread,
+    activityMs: resolveActiveActivityTimestampMs(thread),
+    createdMs: toSortableTimestamp(thread.createdAt) ?? toSortableTimestamp(thread.updatedAt) ?? 0,
+    attention: mode === "attention" ? resolveActiveAttentionPriority(thread) : 0,
+  }));
+  annotated.sort((left, right) => {
+    if (mode === "recent") {
+      return right.activityMs - left.activityMs || tiebreak(left.thread, right.thread);
+    }
+    if (mode === "oldest") {
+      return left.activityMs - right.activityMs || tiebreak(left.thread, right.thread);
+    }
+    if (mode === "created") {
+      return right.createdMs - left.createdMs || tiebreak(left.thread, right.thread);
+    }
+    return (
+      left.attention - right.attention ||
+      right.activityMs - left.activityMs ||
+      tiebreak(left.thread, right.thread)
+    );
+  });
+  return annotated.map(({ thread }) => thread);
 }
