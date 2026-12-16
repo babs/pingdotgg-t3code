@@ -14,26 +14,40 @@ The branch is an upstream release tag plus the commits below, rebased onto each 
 | Double-click a word in a reply, or double-click and drag, cites it at once  | [Discussion #53876](https://github.com/pingdotgg/t3code/discussions/53876) |
 | CLIProxyAPI `retry-after` cooldowns are recognized                          | [#53987](https://github.com/pingdotgg/t3code/pull/53987)                   |
 
-Web client and server only. The desktop and mobile apps are unchanged.
+Patches target the web client and server (the desktop AppImage bundles both; the mobile app is unchanged).
 
 ## Build
 
-Linux x64 or arm64, with `vp` (the repo's vite-plus toolchain), Rust 1.95+ and `patchelf`:
+Linux x64 or arm64. By default the script builds inside an Ubuntu 24.04 Docker container (`babs-flavor.Dockerfile`) to stay under upstream's glibc 2.39 ceiling and keep build caches under `~/.cache/babs-flavor-docker`:
 
 ```sh
-./babs-flavor-build.sh 0.1.16            # version = the tag the branch sits on
+./babs-flavor-build.sh 0.1.16                  # CLI archive (default)
+./babs-flavor-build.sh --desktop 0.1.16        # desktop AppImage
+./babs-flavor-build.sh --cli --desktop 0.1.16  # both in one run
 ```
 
-It writes `~/.cache/babs-flavor/t3-<version>-linux-<arch>.tar.gz` and smoke-tests it.
+Outputs in `~/.cache/babs-flavor` (or `[output dir]`), stamped as `<version>+babs-flavor.<shortsha>` (SemVer build metadata, so `<version>` upstream is not seen as newer) and smoke-tested after packaging:
+
+- `t3-<version>+babs-flavor.<shortsha>-linux-<arch>.tar.gz` (CLI)
+- `T3-Code-<version>+babs-flavor.<shortsha>-<x86_64|arm64>.AppImage` (desktop)
+
+Pass `--no-docker` to build directly on the host (requires `vp`, Rust 1.95+, `patchelf` for CLI, plus `libsecret-1-dev`, ImageMagick, and `xvfb-run` for `--desktop`).
 
 ## Install
 
-Extract the archive into its own directory, outside `~/.t3/runtime/versions` (`t3 update` prunes it), and start the server from there. Your official install stays as the rollback.
+Extract the CLI archive into its own directory, outside `~/.t3/runtime/versions` (`t3 update` prunes it), and start the server from there. Your official install stays as the rollback.
 
 ```sh
 mkdir -p ~/.local/share/babs-flavor/0.1.16
-tar -xzf ~/.cache/babs-flavor/t3-0.1.16-linux-x64.tar.gz -C ~/.local/share/babs-flavor/0.1.16
+tar -xzf ~/.cache/babs-flavor/t3-0.1.16+babs-flavor.<shortsha>-linux-x64.tar.gz \
+  --strip-components=1 -C ~/.local/share/babs-flavor/0.1.16
 ~/.local/share/babs-flavor/0.1.16/t3 serve
+```
+
+For the desktop build, run the delivered AppImage directly:
+
+```sh
+~/.cache/babs-flavor/T3-Code-0.1.16+babs-flavor.<shortsha>-x86_64.AppImage
 ```
 
 Back up `~/.t3/userdata/statev2.sqlite` before the first start on a new version: a newer server may migrate it.
