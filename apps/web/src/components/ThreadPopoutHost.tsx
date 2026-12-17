@@ -33,6 +33,7 @@ import {
   useThreadPopoutStore,
   type ThreadPopout,
 } from "../threadPopoutStore";
+import { closeRightPanelPopout } from "../rightPanelPopoutStore";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
 import { QuitHoldOverlay } from "./QuitHoldOverlay";
@@ -79,12 +80,16 @@ const MAIN_WINDOW_COMMANDS = [
  * A pop-out window's own keys and focus: moving between its areas, and the app-wide commands,
  * which run in the main window. The chat registers its thread's commands itself.
  */
-function startPopoutWindow(view: Window): () => void {
+export function startPopoutWindow(view: Window): () => void {
   const commands: CommandHandlers = {};
   for (const command of MAIN_WINDOW_COMMANDS) {
     commands[command] = (event) => {
       if (!runMainWindowCommand(command, event)) return false;
-      void window.desktopBridge?.revealWindow();
+      if (window.desktopBridge) {
+        void window.desktopBridge.revealWindow();
+      } else {
+        window.focus();
+      }
     };
   }
   // The main window's handler acts on the thread of its route. This window's panel hears the
@@ -183,7 +188,13 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
 export function ThreadPopoutHost() {
   const popouts = useThreadPopoutStore((state) => state.popouts);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the native windows when a route without the app shell, such as /connect, unmounts this host
-  useEffect(() => closeAllThreadPopouts, []);
+  useEffect(
+    () => () => {
+      closeAllThreadPopouts();
+      closeRightPanelPopout();
+    },
+    [],
+  );
   return popouts.map((popout) => <ThreadPopoutWindow key={popout.key} popout={popout} />);
 }
 
