@@ -23474,5 +23474,7 @@
   "b5923ac479067043": ["Sort threads: ", ["sort"]],
   "fe0190f4f53ba595": "Fancy",
   "2e3f800399434765": "Boring",
-  "2ceb5dea10ff1900": "Sort threads"
+  "2ceb5dea10ff1900": "Sort threads",
+  "c4664e872a13bbbb": "Filter threads by environment",
+  "e5a921a1d9c45db5": "Environment"
 }

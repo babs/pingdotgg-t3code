@@ -3,11 +3,13 @@ import {
   ArrowRightIcon,
   ArrowUpDownIcon,
   ChartNoAxesColumnIcon,
+  ServerIcon,
   SettingsIcon,
 } from "lucide-react";
+import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { memo } from "react";
+import { memo, useState } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   isSidebarActiveSortMode,
@@ -30,7 +32,13 @@ import {
 import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
-import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import {
+  useEnvironmentIdentities,
+  useEnvironmentMachines,
+  useIssuesSupported,
+  usePullRequestsSupported,
+} from "../../state/environments";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -42,12 +50,14 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
   Menu,
+  MenuCheckboxItem,
   MenuGroup,
   MenuGroupLabel,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
   MenuRadioItemIndicator,
+  MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -70,6 +80,7 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { useUiStateStore } from "../../uiStateStore";
+import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const SIDEBAR_SORT_OPTIONS = [
@@ -85,8 +96,17 @@ const SIDEBAR_SORT_OPTIONS = [
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
+  environments,
+  environmentMachineById,
+  onExcludedEnvironmentsChange,
 }: {
   isElectron: boolean;
+  environments?: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }>;
+  environmentMachineById?: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
+  onExcludedEnvironmentsChange?: (excludedIds: ReadonlySet<EnvironmentId>) => void;
 }) {
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -133,41 +153,216 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           </div>
         ) : null}
       </div>
-      <SidebarViewControls onBackdrop={backdropVariant !== null} />
+      <SidebarViewControls
+        onBackdrop={backdropVariant !== null}
+        environments={environments}
+        environmentMachineById={environmentMachineById}
+        onExcludedEnvironmentsChange={onExcludedEnvironmentsChange}
+      />
     </div>
   );
 });
 
-function SidebarViewControls({ onBackdrop }: { onBackdrop: boolean }) {
+function SidebarViewControls({
+  onBackdrop,
+  environments: environmentsProp,
+  environmentMachineById: environmentMachineByIdProp,
+  onExcludedEnvironmentsChange,
+}: {
+  onBackdrop: boolean;
+  environments?:
+    | ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>
+    | undefined;
+  environmentMachineById?: ReadonlyMap<EnvironmentId, EnvironmentMachineKind> | undefined;
+  onExcludedEnvironmentsChange?: ((excludedIds: ReadonlySet<EnvironmentId>) => void) | undefined;
+}) {
   const gt = useGT();
   const m = useMessages();
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const storeEnvironments = useEnvironmentIdentities();
+  const storeEnvironmentMachineById = useEnvironmentMachines();
+  const environments = environmentsProp ?? storeEnvironments;
+  const environmentMachineById = environmentMachineByIdProp ?? storeEnvironmentMachineById;
+  const [envMenuOpen, setEnvMenuOpen] = useState(false);
+  const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
   const activeSortMode = useUiStateStore((store) => store.sidebarActiveSortMode);
   const setSidebarActiveSortMode = useUiStateStore((store) => store.setSidebarActiveSortMode);
+  const excludedSet = new Set(excludedIds);
+  const hasEnvironmentFilter = environments.some((environment) =>
+    excludedSet.has(environment.environmentId),
+  );
+  const selectedEnvironments = hasEnvironmentFilter
+    ? environments.filter((environment) => !excludedSet.has(environment.environmentId))
+    : [];
+  const showEnvironmentFilter = environments.length > 1 || hasEnvironmentFilter;
+  const activeEnvironmentLabel = !hasEnvironmentFilter
+    ? gt`All environments`
+    : selectedEnvironments.length === 0
+      ? gt`None selected`
+      : selectedEnvironments.map((environment) => environment.label).join(", ");
   const activeSortOption =
     SIDEBAR_SORT_OPTIONS.find((option) => option.value === activeSortMode) ??
     SIDEBAR_SORT_OPTIONS[SIDEBAR_SORT_OPTIONS.length - 1]!;
   const activeSortLabel = m(activeSortOption.label);
+  const fancyLabel = gt({ context: "sidebar layout mode" })`Fancy`;
+  const boringLabel = gt({ context: "sidebar layout mode" })`Boring`;
+  const applyExcludedEnvironments = (nextExcluded: ReadonlySet<EnvironmentId>) => {
+    if (onExcludedEnvironmentsChange) {
+      onExcludedEnvironmentsChange(nextExcluded);
+      return;
+    }
+    useThreadSelectionStore.getState().clearSelection();
+    useUiStateStore.setState({ sidebarExcludedEnvironmentIds: [...nextExcluded] });
+  };
+  const soloEnvironment = (environmentId: EnvironmentId) => {
+    applyExcludedEnvironments(
+      new Set(
+        environments
+          .filter((environment) => environment.environmentId !== environmentId)
+          .map((environment) => environment.environmentId),
+      ),
+    );
+  };
+  const toggleEnvironment = (environmentId: EnvironmentId) => {
+    if (!hasEnvironmentFilter) {
+      soloEnvironment(environmentId);
+      return;
+    }
+    const nextExcluded = new Set(excludedSet);
+    if (nextExcluded.has(environmentId)) {
+      nextExcluded.delete(environmentId);
+      const stillFiltered = environments.some((environment) =>
+        nextExcluded.has(environment.environmentId),
+      );
+      applyExcludedEnvironments(stillFiltered ? nextExcluded : new Set());
+      return;
+    }
+    if (selectedEnvironments.length <= 1) {
+      applyExcludedEnvironments(new Set());
+      return;
+    }
+    nextExcluded.add(environmentId);
+    applyExcludedEnvironments(nextExcluded);
+  };
 
   return (
     <div className="relative z-10 flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
       <ToggleGroup
         aria-label={gt`Sidebar layout`}
         value={[boringSidebarEnabled ? "boring" : "fancy"]}
-        onValueChange={(next) => {
-          const selected = next[0];
-          if (selected === "fancy" || selected === "boring") {
-            void updateClientSettings({ boringSidebarEnabled: selected === "boring" });
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            void updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled });
           }
         }}
+        onValueChange={(next) => {
+          const selected = next[0];
+          const nextBoring =
+            selected === "fancy" || selected === "boring"
+              ? selected === "boring"
+              : !boringSidebarEnabled;
+          void updateClientSettings({ boringSidebarEnabled: nextBoring });
+        }}
       >
-        <Toggle value="fancy">
-          <T context="sidebar layout mode">Fancy</T>
-        </Toggle>
-        <Toggle value="boring">
-          <T context="sidebar layout mode">Boring</T>
-        </Toggle>
+        <SharedTooltipTrigger
+          render={<Toggle value="fancy" aria-label={fancyLabel} />}
+          label={fancyLabel}
+          side="bottom"
+        >
+          F
+        </SharedTooltipTrigger>
+        <SharedTooltipTrigger
+          render={<Toggle value="boring" aria-label={boringLabel} />}
+          label={boringLabel}
+          side="bottom"
+        >
+          B
+        </SharedTooltipTrigger>
       </ToggleGroup>
+      {showEnvironmentFilter ? (
+        <Menu open={envMenuOpen} onOpenChange={setEnvMenuOpen}>
+          <SharedTooltipTrigger
+            render={
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={gt`Filter threads by environment`}
+                    className={cn(
+                      "[-webkit-app-region:no-drag]",
+                      onBackdrop && "relative top-auto translate-y-0",
+                    )}
+                    size="icon-sm"
+                    variant={onBackdrop ? "media-navigation" : "ghost-muted"}
+                  />
+                }
+              />
+            }
+            label={gt`Environment: ${{ environment: activeEnvironmentLabel }}`}
+            side="bottom"
+          >
+            {selectedEnvironments.length === 1 ? (
+              <EnvironmentMachineIcon
+                kind={
+                  environmentMachineById.get(selectedEnvironments[0]!.environmentId) ?? "server"
+                }
+                className="size-3.5"
+              />
+            ) : (
+              <ServerIcon className="size-3.5" />
+            )}
+            {hasEnvironmentFilter ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-primary"
+              />
+            ) : null}
+          </SharedTooltipTrigger>
+          <MenuPopup align="end">
+            <MenuGroup>
+              <MenuGroupLabel>
+                <T context="filter menu heading">Environment</T>
+              </MenuGroupLabel>
+              <MenuCheckboxItem
+                checked={!hasEnvironmentFilter}
+                indicatorPlacement="end"
+                closeOnClick
+                onCheckedChange={() => {
+                  applyExcludedEnvironments(new Set());
+                }}
+              >
+                <T>All environments</T>
+              </MenuCheckboxItem>
+              <MenuSeparator />
+              {environments.map((environment) => (
+                <MenuCheckboxItem
+                  key={environment.environmentId}
+                  checked={hasEnvironmentFilter && !excludedSet.has(environment.environmentId)}
+                  indicatorPlacement="end"
+                  closeOnClick={false}
+                  onCheckedChange={(_checked, eventDetails) => {
+                    const isShift =
+                      "shiftKey" in eventDetails.event && Boolean(eventDetails.event.shiftKey);
+                    if (isShift) {
+                      toggleEnvironment(environment.environmentId);
+                      return;
+                    }
+                    soloEnvironment(environment.environmentId);
+                    setEnvMenuOpen(false);
+                  }}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <EnvironmentMachineIcon
+                      kind={environmentMachineById.get(environment.environmentId) ?? "server"}
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                    />
+                    <span className="min-w-0 flex-1 truncate">{environment.label}</span>
+                  </span>
+                </MenuCheckboxItem>
+              ))}
+            </MenuGroup>
+          </MenuPopup>
+        </Menu>
+      ) : null}
       <Menu>
         <SharedTooltipTrigger
           render={
