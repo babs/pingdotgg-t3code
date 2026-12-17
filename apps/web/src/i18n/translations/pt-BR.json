@@ -23460,5 +23460,8 @@
   "ea1edcdc36fe9e01": "Ainda não há threads nestes ambientes",
   "e02e5045b3bc6c00": "Citation comments",
   "80d2002c5e79da6b": ["Edit comment for ", ["quote"]],
-  "32ad6b9868508897": "Comment"
+  "32ad6b9868508897": "Comment",
+  "8a025e38cd64c5ea": "Não foi possível abrir a janela do painel",
+  "e1869796bcbb47b1": "Trazer o painel de volta para a janela principal",
+  "f240b226d5a90ff6": "Abrir o painel em uma nova janela"
 }

@@ -219,6 +219,12 @@ import {
   withoutConversationSurfaces,
   useRightPanelStore,
 } from "../rightPanelStore";
+import {
+  closeRightPanelPopout,
+  openRightPanelPopout,
+  rightPanelPopoutSupported,
+  useRightPanelPopoutStore,
+} from "../rightPanelPopoutStore";
 import { isPreviewSupportedInRuntime, useThreadPreviewState } from "../previewStateStore";
 import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
 import { ThreadPreviewMiniPlayerHost } from "./preview/ThreadPreviewMiniPlayerHost";
@@ -373,6 +379,7 @@ import { useOpenFavoriteEditorShortcut } from "./chat/OpenInPickerShortcut";
 import {
   PanelLayoutControls,
   type PanelLayoutControlsProps,
+  RightPanelDetachControl,
   RightPanelMaximizeControl,
   ThreadPanelHeaderControl,
   WorkspaceTitlebarControls,
@@ -1328,7 +1335,17 @@ export default function ChatView(props: ChatViewProps) {
   const rightPanelState = poppedOut
     ? withoutConversationSurfaces(storedRightPanelState)
     : storedRightPanelState;
-  const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
+  const rightPanelPopout = useRightPanelPopoutStore((state) => state.popout);
+  // Only the main window's chat moves its panel out; a thread pop-out keeps its panel beside it.
+  const detachedRightPanel = embedded || poppedOut ? null : rightPanelPopout;
+  const panelDetached = detachedRightPanel !== null;
+  const detachRightPanel = () => {
+    void openRightPanelPopout().then((opened) => {
+      if (!opened) toastManager.add({ type: "error", title: gt`Could not open the panel window` });
+    });
+  };
+  const shouldUsePlanSidebarSheet =
+    prefersPlanSidebarSheet && rightPanelState.maximized !== true && !panelDetached;
   const activeRightPanelSurface = rightPanelState.isOpen
     ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
       null)
@@ -1364,7 +1381,8 @@ export default function ChatView(props: ChatViewProps) {
   const rightPanelPresent = rightPanelPresence.present;
   const rightPanelControlsInPanel =
     shouldUsePlanSidebarSheet && rightPanelPresent && rightPanelOpen;
-  const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
+  const rightPanelControlsAtRoot =
+    rightPanelPresent && !shouldUsePlanSidebarSheet && !panelDetached;
   // What the panel draws, which outlives `rightPanelState` while the panel animates closed.
   const renderedRightPanelState =
     rightPanelPresence.value !== null && poppedOut
@@ -1382,8 +1400,9 @@ export default function ChatView(props: ChatViewProps) {
   const canMaximizeRightPanel = rightPanelOpen;
   // An embedded side chat has no panel; a stale maximized flag would hide its own column.
   const rightPanelMaximized =
-    !embedded && canMaximizeRightPanel && rightPanelState.maximized === true;
-  const inlineRightPanelOwnsTitleBar = rightPanelOpen && !shouldUsePlanSidebarSheet;
+    !embedded && !panelDetached && canMaximizeRightPanel && rightPanelState.maximized === true;
+  const rightPanelBesideChat = rightPanelOpen && !panelDetached;
+  const inlineRightPanelOwnsTitleBar = rightPanelBesideChat && !shouldUsePlanSidebarSheet;
   const [threadPanelPopoverHandle] = useState(PopoverCreateHandle);
   const [chatCanvasStore] = useState(createChatCanvasStore);
 
@@ -2344,7 +2363,7 @@ export default function ChatView(props: ChatViewProps) {
     chatCanvasStore,
     (state) =>
       resolveChatCanvasModel({
-        measurements: selectCanvasMeasurements(state, rightPanelOpen),
+        measurements: selectCanvasMeasurements(state, rightPanelBesideChat),
         detailsCardMeasurement: state.detailsCardMeasurement,
         threadRef: detailsCardThread,
         preview: canvasPreview,
@@ -3962,11 +3981,16 @@ export default function ChatView(props: ChatViewProps) {
   const panelLayoutControls = (
     <WorkspaceTitlebarControls
       showMaximizeControl={!shouldUsePlanSidebarSheet}
-      rightPanelOpen={rightPanelOpen}
+      rightPanelOpen={rightPanelBesideChat}
       animationsActive={panelAnimationsActive}
       maximized={rightPanelMaximized}
       onToggleMaximized={toggleRightPanelMaximizedStable}
       maximizeShortcutLabel={rightPanelMaximizeShortcutLabel}
+      detachControl={
+        rightPanelPopoutSupported ? (
+          <RightPanelDetachControl detached={false} onToggle={detachRightPanel} />
+        ) : null
+      }
     >
       {panelToggleControls}
     </WorkspaceTitlebarControls>
@@ -4030,7 +4054,7 @@ export default function ChatView(props: ChatViewProps) {
             {isElectron && rightPanelControlsAtRoot ? (
               <span
                 aria-hidden
-                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-36 [-webkit-app-region:no-drag]"
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
@@ -4070,7 +4094,7 @@ export default function ChatView(props: ChatViewProps) {
               enabled: threadFindEnabled,
             }}
             store={chatCanvasStore}
-            rightPanelOpen={rightPanelOpen}
+            rightPanelOpen={rightPanelBesideChat}
             threadRef={detailsCardThread}
             preview={canvasPreview}
             detailsCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
@@ -4707,7 +4731,7 @@ export default function ChatView(props: ChatViewProps) {
         ) : null}
       </div>
 
-      {rightPanelPresent && activeThreadRef && !embedded ? (
+      {(rightPanelPresent || panelDetached) && activeThreadRef && !embedded ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
           sheet={shouldUsePlanSidebarSheet}
@@ -4715,13 +4739,21 @@ export default function ChatView(props: ChatViewProps) {
           widthStorageKey={`t3code:preview-panel-width:${activeThreadKey}`}
           sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
           onCloseSheet={closePreviewPanelStable}
-          open={rightPanelOpen}
+          popout={detachedRightPanel}
+          open={panelDetached || rightPanelOpen}
           keybindings={keybindings}
           getShortcutContext={getShortcutContextStable}
           maximized={rightPanelMaximized}
           layoutControls={
-            rightPanelOpen ? (
+            panelDetached ? (
               <div className="mr-px flex items-center gap-1">
+                <RightPanelDetachControl detached onToggle={closeRightPanelPopout} />
+              </div>
+            ) : rightPanelOpen ? (
+              <div className="mr-px flex items-center gap-1">
+                {rightPanelPopoutSupported ? (
+                  <RightPanelDetachControl detached={false} onToggle={detachRightPanel} />
+                ) : null}
                 <RightPanelMaximizeControl
                   maximized={rightPanelMaximized}
                   onToggle={toggleRightPanelMaximizedStable}

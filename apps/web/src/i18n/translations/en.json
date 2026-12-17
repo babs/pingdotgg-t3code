@@ -23152,5 +23152,8 @@
   "ea1edcdc36fe9e01": "No threads in these environments yet",
   "e02e5045b3bc6c00": "Citation comments",
   "80d2002c5e79da6b": ["Edit comment for ", ["quote"]],
-  "32ad6b9868508897": "Comment"
+  "32ad6b9868508897": "Comment",
+  "8a025e38cd64c5ea": "Could not open the panel window",
+  "e1869796bcbb47b1": "Bring panel back to the main window",
+  "f240b226d5a90ff6": "Open panel in a new window"
 }
