@@ -25091,5 +25091,8 @@
   "c4664e872a13bbbb": "Filtruj wątki według środowiska",
   "e5a921a1d9c45db5": "Środowisko",
   "0fde1adc1131cacc": "Brak aktywnych wątków w tych środowiskach",
-  "ea1edcdc36fe9e01": "Nie ma jeszcze wątków w tych środowiskach"
+  "ea1edcdc36fe9e01": "Nie ma jeszcze wątków w tych środowiskach",
+  "e02e5045b3bc6c00": "Citation comments",
+  "80d2002c5e79da6b": ["Edit comment for ", ["quote"]],
+  "32ad6b9868508897": "Comment"
 }

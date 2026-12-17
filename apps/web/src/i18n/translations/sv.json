@@ -23290,5 +23290,8 @@
   "c4664e872a13bbbb": "Filtrera trådar efter miljö",
   "e5a921a1d9c45db5": "Miljö",
   "0fde1adc1131cacc": "Inga aktiva trådar i de här miljöerna",
-  "ea1edcdc36fe9e01": "Inga trådar i de här miljöerna än"
+  "ea1edcdc36fe9e01": "Inga trådar i de här miljöerna än",
+  "e02e5045b3bc6c00": "Citation comments",
+  "80d2002c5e79da6b": ["Edit comment for ", ["quote"]],
+  "32ad6b9868508897": "Comment"
 }

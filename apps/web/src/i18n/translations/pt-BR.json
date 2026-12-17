@@ -23457,5 +23457,8 @@
   "c4664e872a13bbbb": "Filtrar threads por ambiente",
   "e5a921a1d9c45db5": "Ambiente",
   "0fde1adc1131cacc": "Nenhuma thread ativa nestes ambientes",
-  "ea1edcdc36fe9e01": "Ainda não há threads nestes ambientes"
+  "ea1edcdc36fe9e01": "Ainda não há threads nestes ambientes",
+  "e02e5045b3bc6c00": "Citation comments",
+  "80d2002c5e79da6b": ["Edit comment for ", ["quote"]],
+  "32ad6b9868508897": "Comment"
 }

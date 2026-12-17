@@ -23519,5 +23519,8 @@
   "c4664e872a13bbbb": "Threads nach Umgebung filtern",
   "e5a921a1d9c45db5": "Umgebung",
   "0fde1adc1131cacc": "Keine aktiven Threads in diesen Umgebungen",
-  "ea1edcdc36fe9e01": "Noch keine Threads in diesen Umgebungen"
+  "ea1edcdc36fe9e01": "Noch keine Threads in diesen Umgebungen",
+  "e02e5045b3bc6c00": "Citation comments",
+  "80d2002c5e79da6b": ["Edit comment for ", ["quote"]],
+  "32ad6b9868508897": "Comment"
 }

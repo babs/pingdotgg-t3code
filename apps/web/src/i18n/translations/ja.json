@@ -22415,5 +22415,8 @@
   "c4664e872a13bbbb": "環境でスレッドを絞り込む",
   "e5a921a1d9c45db5": "環境",
   "0fde1adc1131cacc": "これらの環境にアクティブなスレッドはありません",
-  "ea1edcdc36fe9e01": "これらの環境にはまだスレッドがありません"
+  "ea1edcdc36fe9e01": "これらの環境にはまだスレッドがありません",
+  "e02e5045b3bc6c00": "Citation comments",
+  "80d2002c5e79da6b": ["Edit comment for ", ["quote"]],
+  "32ad6b9868508897": "Comment"
 }

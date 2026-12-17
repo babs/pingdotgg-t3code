@@ -21873,5 +21873,8 @@
   "c4664e872a13bbbb": "按环境筛选会话",
   "e5a921a1d9c45db5": "环境",
   "0fde1adc1131cacc": "这些环境中没有活跃会话",
-  "ea1edcdc36fe9e01": "这些环境中暂无会话"
+  "ea1edcdc36fe9e01": "这些环境中暂无会话",
+  "e02e5045b3bc6c00": "Citation comments",
+  "80d2002c5e79da6b": ["Edit comment for ", ["quote"]],
+  "32ad6b9868508897": "Comment"
 }

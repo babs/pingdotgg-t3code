@@ -23556,5 +23556,8 @@
   "c4664e872a13bbbb": "Filtrer les fils par environnement",
   "e5a921a1d9c45db5": "Environnement",
   "0fde1adc1131cacc": "Aucun fil actif dans ces environnements",
-  "ea1edcdc36fe9e01": "Pas encore de fil dans ces environnements"
+  "ea1edcdc36fe9e01": "Pas encore de fil dans ces environnements",
+  "e02e5045b3bc6c00": "Commentaires de citation",
+  "80d2002c5e79da6b": ["Modifier le commentaire pour ", ["quote"]],
+  "32ad6b9868508897": "Commentaire"
 }

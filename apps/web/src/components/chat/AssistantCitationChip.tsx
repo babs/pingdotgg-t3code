@@ -35,7 +35,10 @@ import {
   type AssistantCitationSpeechTarget,
 } from "./AssistantCitationCommentEditor";
 import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";
-import { retainDraftCitationHighlight } from "./assistantCitationDraftHighlights";
+import {
+  dismissDraftCitationHoverBubble,
+  retainDraftCitationHighlight,
+} from "./assistantCitationDraftHighlights";
 import { observeAssistantCitationCommentSource } from "./AssistantCitationSource";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { textDirection } from "~/textDirection";
@@ -260,7 +263,7 @@ export function AssistantCitationChip({
     open: boolean;
     sourceAnchor?: AssistantCitationSourceAnchor | undefined;
     speechTarget?: AssistantCitationSpeechTarget | undefined;
-    onOpenChange: (open: boolean) => void;
+    onOpenChange: (open: boolean, sourceAnchor?: AssistantCitationSourceAnchor) => void;
     onCancel?: () => void;
     onSave: (comment: string) => boolean;
     onSaveAndSend?: (comment: string) => boolean;
@@ -276,21 +279,39 @@ export function AssistantCitationChip({
   const draftCommentRef = useRef<string | null>(null);
   const editorRef = useRef<AssistantCitationCommentEditorHandle>(null);
   const [voiceSetupOpen, setVoiceSetupOpen] = useState(false);
+  const [sourceHovered, setSourceHovered] = useState(false);
   const [unavailableSourceAnchor, setUnavailableSourceAnchor] =
     useState<AssistantCitationSourceAnchor | null>(null);
   const commentOpen = commentEditor?.open ?? false;
   const sourceAnchor = commentEditor?.sourceAnchor;
   const activeSourceAnchor = sourceAnchor === unavailableSourceAnchor ? undefined : sourceAnchor;
   const inDraft = commentEditor !== undefined;
+  const isSourceHovered = inDraft && !commentOpen && sourceHovered;
+  const handleDraftSourceHoverChange = useEffectEvent((hovered: boolean) => {
+    setSourceHovered(hovered);
+  });
+  const handleDraftSourceEdit = useEffectEvent((anchor: AssistantCitationSourceAnchor) => {
+    setSourceHovered(false);
+    commentEditor?.onOpenChange(true, anchor);
+  });
+  const readDraftEditing = useEffectEvent(() => commentOpen);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- paints the quoted source in the timeline DOM while this chip sits in a draft
-  useEffect(
-    () => (inDraft ? retainDraftCitationHighlight(citation, view.document) : undefined),
-    [citation, inDraft, view],
-  );
+  useEffect(() => {
+    if (!inDraft) return;
+    return retainDraftCitationHighlight(citation, view.document, {
+      onHoverChange: handleDraftSourceHoverChange,
+      onEdit: handleDraftSourceEdit,
+      isEditing: readDraftEditing,
+    });
+  }, [citation, inDraft, view]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the uncommitted comment draft held in a ref once the parent closes the comment editor
   useEffect(() => {
-    if (!commentOpen) draftCommentRef.current = null;
-  }, [commentOpen]);
+    if (!commentOpen) {
+      draftCommentRef.current = null;
+    } else {
+      dismissDraftCitationHoverBubble(view.document);
+    }
+  }, [commentOpen, view]);
   const settleDraft = (reason: string): boolean => {
     const dismissal = resolveAssistantCitationCommentDismissal({
       reason,
@@ -378,7 +399,12 @@ export function AssistantCitationChip({
       kind="citation"
       contentEditable={false}
       data-assistant-citation-chip="true"
+      data-citation-source-hovered={isSourceHovered ? "true" : undefined}
       data-markdown-copy={serializeAssistantCitation(citation)}
+      className={cn(
+        isSourceHovered &&
+          "bg-(--context-chip-accent)/18 ring-1 ring-(--context-chip-accent)/60 transition-[background-color,box-shadow] motion-reduce:transition-none",
+      )}
     >
       {composerSourceLink}
       {commentEditor ? (
