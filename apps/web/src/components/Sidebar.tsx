@@ -3804,7 +3804,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   return (
     <SidebarFolderDrop>
-      <SidebarChromeHeader isElectron={isElectron} />
+      <SidebarChromeHeader
+        isElectron={isElectron}
+        environments={environments}
+        environmentMachineById={environmentMachineById}
+        onExcludedEnvironmentsChange={changeEnvironmentFilter}
+      />
       <SidebarContent
         ref={sidebarContentRef}
         className={cn(
