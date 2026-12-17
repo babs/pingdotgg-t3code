@@ -23147,5 +23147,7 @@
   "640576e9fe1e53c0": ["No threads in ", ["environment"], " yet"],
   "809d6a876241cce1": "No threads in this environment yet",
   "c4664e872a13bbbb": "Filter threads by environment",
-  "e5a921a1d9c45db5": "Environment"
+  "e5a921a1d9c45db5": "Environment",
+  "0fde1adc1131cacc": "No active threads in these environments",
+  "ea1edcdc36fe9e01": "No threads in these environments yet"
 }

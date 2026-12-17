@@ -33,6 +33,7 @@ export interface PersistedUiState {
   sidebarProjectScopeKey?: string | null;
   sidebarProjectScopeKeys?: string[];
   sidebarEnvironmentScopeId?: string | null;
+  sidebarEnvironmentScopeIds?: string[];
   sidebarActiveSortMode?: string;
   pullRequestMergeMethod?: string;
 }
@@ -41,7 +42,7 @@ export interface UiProjectState {
   projectExpandedById: Record<string, boolean>;
   projectOrder: string[];
   sidebarProjectScopeKeys: string[];
-  sidebarEnvironmentScopeId: string | null;
+  sidebarEnvironmentScopeIds: string[];
 }
 
 export interface UiThreadState {
@@ -64,7 +65,7 @@ const initialState: UiState = {
   projectExpandedById: {},
   projectOrder: [],
   sidebarProjectScopeKeys: [],
-  sidebarEnvironmentScopeId: null,
+  sidebarEnvironmentScopeIds: [],
   threadLastVisitedAtById: {},
   sidebarActiveSortMode: "manual",
   defaultAdvertisedEndpointKey: null,
@@ -154,7 +155,9 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     sidebarProjectScopeKeys: sanitizeStringArray(
       parsed.sidebarProjectScopeKeys ?? [parsed.sidebarProjectScopeKey],
     ),
-    sidebarEnvironmentScopeId: sanitizeOptionalKey(parsed.sidebarEnvironmentScopeId),
+    sidebarEnvironmentScopeIds: sanitizeStringArray(
+      parsed.sidebarEnvironmentScopeIds ?? [parsed.sidebarEnvironmentScopeId],
+    ),
     sidebarActiveSortMode: isSidebarActiveSortMode(parsed.sidebarActiveSortMode)
       ? parsed.sidebarActiveSortMode
       : initialState.sidebarActiveSortMode,
@@ -199,7 +202,11 @@ export function persistState(state: UiState): void {
         threadLastVisitedAtById: state.threadLastVisitedAtById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
         sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
-        sidebarEnvironmentScopeId: state.sidebarEnvironmentScopeId,
+        sidebarEnvironmentScopeIds: state.sidebarEnvironmentScopeIds,
+        sidebarEnvironmentScopeId:
+          state.sidebarEnvironmentScopeIds.length === 1
+            ? (state.sidebarEnvironmentScopeIds[0] ?? null)
+            : null,
         sidebarActiveSortMode: state.sidebarActiveSortMode,
         // Older clients read only this field.
         sidebarProjectScopeKey:
@@ -293,14 +300,17 @@ function setSidebarProjectScopeKeys(state: UiState, projectKeys: readonly string
   };
 }
 
-function setSidebarEnvironmentScopeId(state: UiState, environmentId: string | null): UiState {
-  const nextId = environmentId && environmentId.length > 0 ? environmentId : null;
-  if (state.sidebarEnvironmentScopeId === nextId) {
+function setSidebarEnvironmentScopeIds(state: UiState, environmentIds: readonly string[]): UiState {
+  const nextIds = sanitizeStringArray(environmentIds);
+  if (
+    nextIds.length === state.sidebarEnvironmentScopeIds.length &&
+    nextIds.every((id, index) => id === state.sidebarEnvironmentScopeIds[index])
+  ) {
     return state;
   }
   return {
     ...state,
-    sidebarEnvironmentScopeId: nextId,
+    sidebarEnvironmentScopeIds: nextIds,
   };
 }
 
@@ -396,7 +406,7 @@ interface UiStateStore extends UiState {
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
-  setSidebarEnvironmentScopeId: (environmentId: string | null) => void;
+  setSidebarEnvironmentScopeIds: (environmentIds: readonly string[]) => void;
   setSidebarActiveSortMode: (mode: SidebarActiveSortMode) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
@@ -417,8 +427,8 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     set((state) => setDefaultAdvertisedEndpointKey(state, key)),
   setSidebarProjectScopeKeys: (projectKeys) =>
     set((state) => setSidebarProjectScopeKeys(state, projectKeys)),
-  setSidebarEnvironmentScopeId: (environmentId) =>
-    set((state) => setSidebarEnvironmentScopeId(state, environmentId)),
+  setSidebarEnvironmentScopeIds: (environmentIds) =>
+    set((state) => setSidebarEnvironmentScopeIds(state, environmentIds)),
   setSidebarActiveSortMode: (mode) => set((state) => setSidebarActiveSortMode(state, mode)),
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
   setProjectExpanded: (projectIds, expanded) =>

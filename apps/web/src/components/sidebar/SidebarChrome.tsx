@@ -9,7 +9,7 @@ import {
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { memo } from "react";
+import { memo, useState } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   isSidebarActiveSortMode,
@@ -49,6 +49,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
   Menu,
+  MenuCheckboxItem,
   MenuGroup,
   MenuGroupLabel,
   MenuPopup,
@@ -81,8 +82,6 @@ import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-const ALL_ENVIRONMENTS_VALUE = "__all__";
-
 const SIDEBAR_SORT_OPTIONS = [
   { value: "recent", label: msg("Recent activity") },
   { value: "attention", label: msg("Attention first") },
@@ -106,7 +105,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     readonly label: string;
   }>;
   environmentMachineById?: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
-  onEnvironmentScopeChange?: (environmentId: EnvironmentId | null) => void;
+  onEnvironmentScopeChange?: (environmentIds: readonly EnvironmentId[]) => void;
 }) {
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -174,40 +173,50 @@ function SidebarViewControls({
     | ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>
     | undefined;
   environmentMachineById?: ReadonlyMap<EnvironmentId, EnvironmentMachineKind> | undefined;
-  onEnvironmentScopeChange?: ((environmentId: EnvironmentId | null) => void) | undefined;
+  onEnvironmentScopeChange?: ((environmentIds: readonly EnvironmentId[]) => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const [envMenuOpen, setEnvMenuOpen] = useState(false);
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const storeEnvironments = useEnvironmentIdentities();
   const storeEnvironmentMachineById = useEnvironmentMachines();
   const environments = environmentsProp ?? storeEnvironments;
   const environmentMachineById = environmentMachineByIdProp ?? storeEnvironmentMachineById;
-  const persistedEnvironmentScopeId = useUiStateStore((store) => store.sidebarEnvironmentScopeId);
-  const setSidebarEnvironmentScopeId = useUiStateStore(
-    (store) => store.setSidebarEnvironmentScopeId,
+  const persistedEnvironmentScopeIds = useUiStateStore((store) => store.sidebarEnvironmentScopeIds);
+  const setSidebarEnvironmentScopeIds = useUiStateStore(
+    (store) => store.setSidebarEnvironmentScopeIds,
   );
   const activeSortMode = useUiStateStore((store) => store.sidebarActiveSortMode);
   const setSidebarActiveSortMode = useUiStateStore((store) => store.setSidebarActiveSortMode);
-  const selectedEnvironment =
-    persistedEnvironmentScopeId === null
-      ? null
-      : (environments.find(
-          (environment) => environment.environmentId === persistedEnvironmentScopeId,
-        ) ?? null);
-  const showEnvironmentFilter = environments.length > 1 || selectedEnvironment !== null;
-  const activeEnvironmentLabel = selectedEnvironment?.label ?? gt`All environments`;
+  const selectedEnvironmentIdSet = new Set(persistedEnvironmentScopeIds);
+  const selectedEnvironments = environments.filter((environment) =>
+    selectedEnvironmentIdSet.has(environment.environmentId),
+  );
+  const showEnvironmentFilter = environments.length > 1 || selectedEnvironments.length > 0;
+  const activeEnvironmentLabel =
+    selectedEnvironments.length === 0
+      ? gt`All environments`
+      : selectedEnvironments.map((environment) => environment.label).join(", ");
   const activeSortOption =
     SIDEBAR_SORT_OPTIONS.find((option) => option.value === activeSortMode) ??
     SIDEBAR_SORT_OPTIONS[SIDEBAR_SORT_OPTIONS.length - 1]!;
   const activeSortLabel = m(activeSortOption.label);
-  const selectEnvironment = (environmentId: EnvironmentId | null) => {
+  const selectEnvironments = (environmentIds: readonly EnvironmentId[]) => {
     if (onEnvironmentScopeChange) {
-      onEnvironmentScopeChange(environmentId);
+      onEnvironmentScopeChange(environmentIds);
       return;
     }
     useThreadSelectionStore.getState().clearSelection();
-    setSidebarEnvironmentScopeId(environmentId);
+    setSidebarEnvironmentScopeIds(environmentIds);
+  };
+  const toggleEnvironment = (environmentId: EnvironmentId) => {
+    const currentIds = selectedEnvironments.map((environment) => environment.environmentId);
+    selectEnvironments(
+      currentIds.includes(environmentId)
+        ? currentIds.filter((candidate) => candidate !== environmentId)
+        : [...currentIds, environmentId],
+    );
   };
 
   return (
@@ -237,7 +246,7 @@ function SidebarViewControls({
         </Toggle>
       </ToggleGroup>
       {showEnvironmentFilter ? (
-        <Menu>
+        <Menu open={envMenuOpen} onOpenChange={setEnvMenuOpen}>
           <SharedTooltipTrigger
             render={
               <MenuTrigger
@@ -257,15 +266,17 @@ function SidebarViewControls({
             label={gt`Environment: ${{ environment: activeEnvironmentLabel }}`}
             side="bottom"
           >
-            {selectedEnvironment !== null ? (
+            {selectedEnvironments.length === 1 ? (
               <EnvironmentMachineIcon
-                kind={environmentMachineById.get(selectedEnvironment.environmentId) ?? "server"}
+                kind={
+                  environmentMachineById.get(selectedEnvironments[0]!.environmentId) ?? "server"
+                }
                 className="size-3.5"
               />
             ) : (
               <ServerIcon className="size-3.5" />
             )}
-            {selectedEnvironment !== null ? (
+            {selectedEnvironments.length > 0 ? (
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-primary"
@@ -277,45 +288,43 @@ function SidebarViewControls({
               <MenuGroupLabel>
                 <T context="filter menu heading">Environment</T>
               </MenuGroupLabel>
-              <MenuRadioGroup
-                value={selectedEnvironment?.environmentId ?? ALL_ENVIRONMENTS_VALUE}
-                onValueChange={(value) => {
-                  if (value === ALL_ENVIRONMENTS_VALUE) {
-                    selectEnvironment(null);
-                    return;
-                  }
-                  const matched = environments.find(
-                    (environment) => environment.environmentId === value,
-                  );
-                  if (matched) selectEnvironment(matched.environmentId);
+              <MenuCheckboxItem
+                checked={selectedEnvironments.length === 0}
+                indicatorPlacement="end"
+                closeOnClick
+                onCheckedChange={() => {
+                  selectEnvironments([]);
                 }}
               >
-                <MenuRadioItem value={ALL_ENVIRONMENTS_VALUE} closeOnClick>
-                  <span className="flex items-center gap-2">
-                    <span className="flex-1">
-                      <T>All environments</T>
-                    </span>
-                    <MenuRadioItemIndicator />
+                <T>All environments</T>
+              </MenuCheckboxItem>
+              <MenuSeparator />
+              {environments.map((environment) => (
+                <MenuCheckboxItem
+                  key={environment.environmentId}
+                  checked={selectedEnvironmentIdSet.has(environment.environmentId)}
+                  indicatorPlacement="end"
+                  closeOnClick={false}
+                  onCheckedChange={(_checked, eventDetails) => {
+                    const isShift =
+                      "shiftKey" in eventDetails.event && Boolean(eventDetails.event.shiftKey);
+                    if (isShift) {
+                      toggleEnvironment(environment.environmentId);
+                      return;
+                    }
+                    selectEnvironments([environment.environmentId]);
+                    setEnvMenuOpen(false);
+                  }}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <EnvironmentMachineIcon
+                      kind={environmentMachineById.get(environment.environmentId) ?? "server"}
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                    />
+                    <span className="min-w-0 flex-1 truncate">{environment.label}</span>
                   </span>
-                </MenuRadioItem>
-                <MenuSeparator />
-                {environments.map((environment) => (
-                  <MenuRadioItem
-                    key={environment.environmentId}
-                    value={environment.environmentId}
-                    closeOnClick
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <EnvironmentMachineIcon
-                        kind={environmentMachineById.get(environment.environmentId) ?? "server"}
-                        className="size-3.5 shrink-0 text-muted-foreground"
-                      />
-                      <span className="min-w-0 flex-1 truncate">{environment.label}</span>
-                      <MenuRadioItemIndicator />
-                    </span>
-                  </MenuRadioItem>
-                ))}
-              </MenuRadioGroup>
+                </MenuCheckboxItem>
+              ))}
             </MenuGroup>
           </MenuPopup>
         </Menu>

@@ -116,7 +116,7 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
   readonly routeKey: string | null;
   readonly routeKeyInPlace: boolean;
   readonly isSearching: boolean;
-  readonly environmentId?: EnvironmentId | null;
+  readonly environmentIds?: ReadonlySet<EnvironmentId> | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly unfilteredScopedProjectKeys?: ReadonlySet<string> | null;
   readonly delegatedUnderParent: ReadonlySet<string>;
@@ -129,21 +129,21 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
 } {
   const { reveal, routeKey, isSearching, scopedProjectKeys, delegatedUnderParent, findThread } =
     input;
-  const environmentId = input.environmentId ?? null;
+  const environmentIds = input.environmentIds ?? null;
   const pendingKey = pendingSidebarRouteReveal(reveal, routeKey, input.routeKeyInPlace);
   // Search results replace the thread list; the reveal waits for it to return.
   const thread = pendingKey === null || isSearching ? undefined : findThread(pendingKey);
   const hiddenByCurrentScope =
     thread !== undefined &&
-    (environmentId !== null || scopedProjectKeys !== null) &&
+    (environmentIds !== null || scopedProjectKeys !== null) &&
     filterVisibleThreadListThreads([thread], {
-      environmentId,
+      environmentIds,
       scopedProjectKeys,
       delegatedUnderParent,
     }).length === 0 &&
     filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
   const widensEnvironmentScope =
-    hiddenByCurrentScope && environmentId !== null && thread.environmentId !== environmentId;
+    hiddenByCurrentScope && environmentIds !== null && !environmentIds.has(thread.environmentId);
   const projectKeysAfterEnv = widensEnvironmentScope
     ? (input.unfilteredScopedProjectKeys ?? scopedProjectKeys)
     : scopedProjectKeys;
@@ -151,7 +151,7 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
     hiddenByCurrentScope &&
     projectKeysAfterEnv !== null &&
     filterVisibleThreadListThreads([thread], {
-      environmentId: widensEnvironmentScope ? null : environmentId,
+      environmentIds: widensEnvironmentScope ? null : environmentIds,
       scopedProjectKeys: projectKeysAfterEnv,
       delegatedUnderParent,
     }).length === 0;

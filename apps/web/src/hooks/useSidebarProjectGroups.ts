@@ -19,7 +19,9 @@ export function useSidebarProjectGroups(): SidebarProjectSnapshot[] {
   return useSidebarProjectGroupsWithScope(null).allProjectGroups;
 }
 
-export function useSidebarProjectGroupsWithScope(environmentId: EnvironmentId | null): {
+export function useSidebarProjectGroupsWithScope(
+  environmentIds: ReadonlySet<EnvironmentId> | null,
+): {
   readonly allProjectGroups: SidebarProjectSnapshot[];
   readonly environmentProjectGroups: SidebarProjectSnapshot[];
 } {
@@ -62,8 +64,8 @@ export function useSidebarProjectGroupsWithScope(environmentId: EnvironmentId | 
   };
   const allProjectGroups = buildSortedGroups(projects);
   const environmentProjectGroups =
-    environmentId === null
+    environmentIds === null
       ? allProjectGroups
-      : buildSortedGroups(projects.filter((project) => project.environmentId === environmentId));
+      : buildSortedGroups(projects.filter((project) => environmentIds.has(project.environmentId)));
   return { allProjectGroups, environmentProjectGroups };
 }

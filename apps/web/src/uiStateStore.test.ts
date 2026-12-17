@@ -17,7 +17,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     projectExpandedById: {},
     projectOrder: [],
     sidebarProjectScopeKeys: [],
-    sidebarEnvironmentScopeId: null,
+    sidebarEnvironmentScopeIds: [],
     threadLastVisitedAtById: {},
     sidebarActiveSortMode: "manual",
     defaultAdvertisedEndpointKey: null,
@@ -89,24 +89,29 @@ describe("parsePersistedState", () => {
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
-      sidebarEnvironmentScopeId: null,
+      sidebarEnvironmentScopeIds: [],
       sidebarActiveSortMode: "manual",
       pullRequestMergeMethod: "merge",
     });
   });
 
-  it("sanitizes sidebarEnvironmentScopeId and drops empty or invalid values", () => {
+  it("sanitizes sidebarEnvironmentScopeIds and migrates legacy single sidebarEnvironmentScopeId", () => {
     expect(
-      parsePersistedState({ sidebarEnvironmentScopeId: "env-remote" }).sidebarEnvironmentScopeId,
-    ).toBe("env-remote");
-    expect(parsePersistedState({ sidebarEnvironmentScopeId: "" }).sidebarEnvironmentScopeId).toBe(
-      null,
-    );
+      parsePersistedState({
+        sidebarEnvironmentScopeIds: ["env-a", "", "env-b", "env-a"],
+      }).sidebarEnvironmentScopeIds,
+    ).toEqual(["env-a", "env-b"]);
+    expect(
+      parsePersistedState({ sidebarEnvironmentScopeId: "env-remote" }).sidebarEnvironmentScopeIds,
+    ).toEqual(["env-remote"]);
+    expect(
+      parsePersistedState({ sidebarEnvironmentScopeId: "" }).sidebarEnvironmentScopeIds,
+    ).toEqual([]);
     expect(
       parsePersistedState({
         sidebarEnvironmentScopeId: 42 as unknown as string,
-      }).sidebarEnvironmentScopeId,
-    ).toBe(null);
+      }).sidebarEnvironmentScopeIds,
+    ).toEqual([]);
   });
 
   it("sanitizes sidebarActiveSortMode and falls back to manual for unknown values", () => {
@@ -182,6 +187,7 @@ describe("uiStateStore persistence", () => {
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
+      sidebarEnvironmentScopeIds: [],
       sidebarEnvironmentScopeId: null,
       sidebarProjectScopeKey: null,
       sidebarActiveSortMode: "manual",

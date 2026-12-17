@@ -14,16 +14,16 @@ describe("SidebarChromeHeader view controls", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     const previousSortMode = useUiStateStore.getState().sidebarActiveSortMode;
-    const previousEnvScope = useUiStateStore.getState().sidebarEnvironmentScopeId;
+    const previousEnvScope = useUiStateStore.getState().sidebarEnvironmentScopeIds;
     stack.defer(() => {
       __setClientSettingsForTests(previousSettings);
       useUiStateStore.getState().setSidebarActiveSortMode(previousSortMode);
-      useUiStateStore.getState().setSidebarEnvironmentScopeId(previousEnvScope);
+      useUiStateStore.getState().setSidebarEnvironmentScopeIds(previousEnvScope);
     });
 
     __setClientSettingsForTests({ ...previousSettings, boringSidebarEnabled: false });
     useUiStateStore.getState().setSidebarActiveSortMode("manual");
-    useUiStateStore.getState().setSidebarEnvironmentScopeId(null);
+    useUiStateStore.getState().setSidebarEnvironmentScopeIds([]);
 
     await using screen = await render(
       <SidebarProvider>
@@ -77,20 +77,22 @@ describe("SidebarChromeHeader view controls", () => {
     expect(useUiStateStore.getState().sidebarActiveSortMode).toBe("attention");
   });
 
-  it("shows the environment filter only when multiple environments exist and updates scope", async () => {
+  it("shows the environment filter only when multiple environments exist and supports Shift+click multi-select", async () => {
     using stack = new DisposableStack();
     const localId = EnvironmentId.make("env-local");
     const remoteId = EnvironmentId.make("env-remote");
-    const previousEnvScope = useUiStateStore.getState().sidebarEnvironmentScopeId;
+    const cloudId = EnvironmentId.make("env-cloud");
+    const previousEnvScope = useUiStateStore.getState().sidebarEnvironmentScopeIds;
     const machines = new Map<EnvironmentId, EnvironmentMachineKind>([
       [localId, "laptop"],
-      [remoteId, "cloud"],
+      [remoteId, "linux"],
+      [cloudId, "cloud"],
     ]);
     stack.defer(() => {
-      useUiStateStore.getState().setSidebarEnvironmentScopeId(previousEnvScope);
+      useUiStateStore.getState().setSidebarEnvironmentScopeIds(previousEnvScope);
     });
 
-    useUiStateStore.getState().setSidebarEnvironmentScopeId(null);
+    useUiStateStore.getState().setSidebarEnvironmentScopeIds([]);
 
     await using screen = await render(
       <SidebarProvider>
@@ -113,6 +115,7 @@ describe("SidebarChromeHeader view controls", () => {
           environments={[
             { environmentId: localId, label: "Local" },
             { environmentId: remoteId, label: "Remote VM" },
+            { environmentId: cloudId, label: "Cloud Box" },
           ]}
           environmentMachineById={machines}
         />
@@ -123,17 +126,32 @@ describe("SidebarChromeHeader view controls", () => {
     await expect.element(envButton).toBeVisible();
     await userEvent.click(envButton);
 
-    const remoteItem = page.getByRole("menuitemradio", { name: "Remote VM" });
+    // Plain click selects a single environment and closes the menu.
+    const remoteItem = page.getByRole("menuitemcheckbox", { name: "Remote VM" });
     await expect.element(remoteItem).toBeVisible();
     await userEvent.click(remoteItem);
     await expect.element(remoteItem).not.toBeInTheDocument();
-    expect(useUiStateStore.getState().sidebarEnvironmentScopeId).toBe(remoteId);
+    expect(useUiStateStore.getState().sidebarEnvironmentScopeIds).toEqual([remoteId]);
 
+    // Shift+click adds a second environment without closing the menu.
     await userEvent.click(envButton);
-    const allItem = page.getByRole("menuitemradio", { name: "All environments" });
-    await expect.element(allItem).toBeVisible();
+    const cloudItem = page.getByRole("menuitemcheckbox", { name: "Cloud Box" });
+    await expect.element(cloudItem).toBeVisible();
+    await userEvent.click(cloudItem, { modifiers: ["Shift"] });
+    await expect.element(cloudItem).toBeVisible();
+    expect(useUiStateStore.getState().sidebarEnvironmentScopeIds).toEqual([remoteId, cloudId]);
+
+    // Shift+click on an already selected environment removes it while keeping the menu open.
+    await userEvent.click(page.getByRole("menuitemcheckbox", { name: "Remote VM" }), {
+      modifiers: ["Shift"],
+    });
+    await expect.element(cloudItem).toBeVisible();
+    expect(useUiStateStore.getState().sidebarEnvironmentScopeIds).toEqual([cloudId]);
+
+    // Clicking "All environments" clears the scope and closes the menu.
+    const allItem = page.getByRole("menuitemcheckbox", { name: "All environments" });
     await userEvent.click(allItem);
     await expect.element(allItem).not.toBeInTheDocument();
-    expect(useUiStateStore.getState().sidebarEnvironmentScopeId).toBe(null);
+    expect(useUiStateStore.getState().sidebarEnvironmentScopeIds).toEqual([]);
   });
 });

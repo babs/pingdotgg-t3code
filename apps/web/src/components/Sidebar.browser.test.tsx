@@ -1367,15 +1367,17 @@ describe("sidebar thread group collapse", () => {
 });
 
 describe("sidebar environment scope filter", () => {
-  it("filters listed threads and shows an empty state with reset when the scoped environment has none", async () => {
+  it("filters listed threads across one or multiple environments and resets from empty state", async () => {
     using stack = new DisposableStack();
     const localId = EnvironmentId.make("env-local");
     const remoteId = EnvironmentId.make("env-remote");
-    const emptyEnvId = EnvironmentId.make("env-empty");
-    const previousEnvScope = useUiStateStore.getState().sidebarEnvironmentScopeId;
+    const cloudId = EnvironmentId.make("env-cloud");
+    const emptyEnvAId = EnvironmentId.make("env-empty-a");
+    const emptyEnvBId = EnvironmentId.make("env-empty-b");
+    const previousEnvScope = useUiStateStore.getState().sidebarEnvironmentScopeIds;
     const previousProjectScope = useUiStateStore.getState().sidebarProjectScopeKeys;
     stack.defer(() => {
-      useUiStateStore.getState().setSidebarEnvironmentScopeId(previousEnvScope);
+      useUiStateStore.getState().setSidebarEnvironmentScopeIds(previousEnvScope);
       useUiStateStore.getState().setSidebarProjectScopeKeys(previousProjectScope);
       vi.mocked(useEnvironmentIdentities).mockRestore();
       vi.mocked(useProjects).mockRestore();
@@ -1387,6 +1389,7 @@ describe("sidebar environment scope filter", () => {
 
     const localProject: Project = { ...project("local-app"), environmentId: localId };
     const remoteProject: Project = { ...project("remote-app"), environmentId: remoteId };
+    const cloudProject: Project = { ...project("cloud-app"), environmentId: cloudId };
     const localThread = makeThreadFixture({
       environmentId: localId,
       id: ThreadId.make("thread-local"),
@@ -1399,19 +1402,29 @@ describe("sidebar environment scope filter", () => {
       projectId: remoteProject.id,
       title: "Remote work",
     });
+    const cloudThread = makeThreadFixture({
+      environmentId: cloudId,
+      id: ThreadId.make("thread-cloud"),
+      projectId: cloudProject.id,
+      title: "Cloud work",
+    });
 
     vi.mocked(useEnvironmentIdentities).mockReturnValue([
       { environmentId: localId, label: "Local" },
       { environmentId: remoteId, label: "Remote VM" },
-      { environmentId: emptyEnvId, label: "Empty Box" },
+      { environmentId: cloudId, label: "Cloud Box" },
+      { environmentId: emptyEnvAId, label: "Empty A" },
+      { environmentId: emptyEnvBId, label: "Empty B" },
     ]);
-    vi.mocked(useProjects).mockReturnValue([localProject, remoteProject]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([localThread, remoteThread]);
+    vi.mocked(useProjects).mockReturnValue([localProject, remoteProject, cloudProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([localThread, remoteThread, cloudThread]);
     vi.mocked(useServerConfigs).mockReturnValue(
       new Map([
         [localId, { environment: { environmentId: localId } } as never],
         [remoteId, { environment: { environmentId: remoteId } } as never],
-        [emptyEnvId, { environment: { environmentId: emptyEnvId } } as never],
+        [cloudId, { environment: { environmentId: cloudId } } as never],
+        [emptyEnvAId, { environment: { environmentId: emptyEnvAId } } as never],
+        [emptyEnvBId, { environment: { environmentId: emptyEnvBId } } as never],
       ]),
     );
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
@@ -1426,7 +1439,7 @@ describe("sidebar environment scope filter", () => {
     });
 
     useUiStateStore.getState().setSidebarProjectScopeKeys([]);
-    useUiStateStore.getState().setSidebarEnvironmentScopeId(remoteId);
+    useUiStateStore.getState().setSidebarEnvironmentScopeIds([remoteId, cloudId]);
 
     await using screen = await render(
       <SidebarProvider>
@@ -1437,14 +1450,16 @@ describe("sidebar environment scope filter", () => {
     );
 
     await expect.element(screen.getByText("Remote work")).toBeVisible();
+    await expect.element(screen.getByText("Cloud work")).toBeVisible();
     await expect.element(screen.getByText("Local work")).not.toBeInTheDocument();
 
-    useUiStateStore.getState().setSidebarEnvironmentScopeId(emptyEnvId);
-    await expect.element(screen.getByText("No threads in Empty Box yet")).toBeVisible();
+    useUiStateStore.getState().setSidebarEnvironmentScopeIds([emptyEnvAId, emptyEnvBId]);
+    await expect.element(screen.getByText("No threads in these environments yet")).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "Show all environments" }));
-    expect(useUiStateStore.getState().sidebarEnvironmentScopeId).toBe(null);
+    expect(useUiStateStore.getState().sidebarEnvironmentScopeIds).toEqual([]);
     await expect.element(screen.getByText("Local work")).toBeVisible();
     await expect.element(screen.getByText("Remote work")).toBeVisible();
+    await expect.element(screen.getByText("Cloud work")).toBeVisible();
   });
 });
