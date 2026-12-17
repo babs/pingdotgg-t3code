@@ -3,8 +3,10 @@ import {
   ArrowRightIcon,
   ArrowUpDownIcon,
   ChartNoAxesColumnIcon,
+  ServerIcon,
   SettingsIcon,
 } from "lucide-react";
+import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { memo } from "react";
@@ -29,7 +31,13 @@ import {
 } from "../../navigationHistory";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
-import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import {
+  useEnvironmentIdentities,
+  useEnvironmentMachines,
+  useIssuesSupported,
+  usePullRequestsSupported,
+} from "../../state/environments";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -47,6 +55,7 @@ import {
   MenuRadioGroup,
   MenuRadioItem,
   MenuRadioItemIndicator,
+  MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -69,7 +78,10 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { useUiStateStore } from "../../uiStateStore";
+import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+const ALL_ENVIRONMENTS_VALUE = "__all__";
 
 const SIDEBAR_SORT_OPTIONS = [
   { value: "recent", label: msg("Recent activity") },
@@ -84,8 +96,17 @@ const SIDEBAR_SORT_OPTIONS = [
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
+  environments,
+  environmentMachineById,
+  onEnvironmentScopeChange,
 }: {
   isElectron: boolean;
+  environments?: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }>;
+  environmentMachineById?: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
+  onEnvironmentScopeChange?: (environmentId: EnvironmentId | null) => void;
 }) {
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -132,32 +153,80 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           </div>
         ) : null}
       </div>
-      <SidebarViewControls onBackdrop={backdropVariant !== null} />
+      <SidebarViewControls
+        onBackdrop={backdropVariant !== null}
+        environments={environments}
+        environmentMachineById={environmentMachineById}
+        onEnvironmentScopeChange={onEnvironmentScopeChange}
+      />
     </div>
   );
 });
 
-function SidebarViewControls({ onBackdrop }: { onBackdrop: boolean }) {
+function SidebarViewControls({
+  onBackdrop,
+  environments: environmentsProp,
+  environmentMachineById: environmentMachineByIdProp,
+  onEnvironmentScopeChange,
+}: {
+  onBackdrop: boolean;
+  environments?:
+    | ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>
+    | undefined;
+  environmentMachineById?: ReadonlyMap<EnvironmentId, EnvironmentMachineKind> | undefined;
+  onEnvironmentScopeChange?: ((environmentId: EnvironmentId | null) => void) | undefined;
+}) {
   const gt = useGT();
   const m = useMessages();
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const storeEnvironments = useEnvironmentIdentities();
+  const storeEnvironmentMachineById = useEnvironmentMachines();
+  const environments = environmentsProp ?? storeEnvironments;
+  const environmentMachineById = environmentMachineByIdProp ?? storeEnvironmentMachineById;
+  const persistedEnvironmentScopeId = useUiStateStore((store) => store.sidebarEnvironmentScopeId);
+  const setSidebarEnvironmentScopeId = useUiStateStore(
+    (store) => store.setSidebarEnvironmentScopeId,
+  );
   const activeSortMode = useUiStateStore((store) => store.sidebarActiveSortMode);
   const setSidebarActiveSortMode = useUiStateStore((store) => store.setSidebarActiveSortMode);
+  const selectedEnvironment =
+    persistedEnvironmentScopeId === null
+      ? null
+      : (environments.find(
+          (environment) => environment.environmentId === persistedEnvironmentScopeId,
+        ) ?? null);
+  const showEnvironmentFilter = environments.length > 1 || selectedEnvironment !== null;
+  const activeEnvironmentLabel = selectedEnvironment?.label ?? gt`All environments`;
   const activeSortOption =
     SIDEBAR_SORT_OPTIONS.find((option) => option.value === activeSortMode) ??
     SIDEBAR_SORT_OPTIONS[SIDEBAR_SORT_OPTIONS.length - 1]!;
   const activeSortLabel = m(activeSortOption.label);
+  const selectEnvironment = (environmentId: EnvironmentId | null) => {
+    if (onEnvironmentScopeChange) {
+      onEnvironmentScopeChange(environmentId);
+      return;
+    }
+    useThreadSelectionStore.getState().clearSelection();
+    setSidebarEnvironmentScopeId(environmentId);
+  };
 
   return (
     <div className="relative z-10 flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
       <ToggleGroup
         aria-label={gt`Sidebar layout`}
         value={[boringSidebarEnabled ? "boring" : "fancy"]}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            void updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled });
+          }
+        }}
         onValueChange={(next) => {
           const selected = next[0];
-          if (selected === "fancy" || selected === "boring") {
-            void updateClientSettings({ boringSidebarEnabled: selected === "boring" });
-          }
+          const nextBoring =
+            selected === "fancy" || selected === "boring"
+              ? selected === "boring"
+              : !boringSidebarEnabled;
+          void updateClientSettings({ boringSidebarEnabled: nextBoring });
         }}
       >
         <Toggle value="fancy">
@@ -167,6 +236,90 @@ function SidebarViewControls({ onBackdrop }: { onBackdrop: boolean }) {
           <T context="sidebar layout mode">Boring</T>
         </Toggle>
       </ToggleGroup>
+      {showEnvironmentFilter ? (
+        <Menu>
+          <SharedTooltipTrigger
+            render={
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={gt`Filter threads by environment`}
+                    className={cn(
+                      "[-webkit-app-region:no-drag]",
+                      onBackdrop && "relative top-auto translate-y-0",
+                    )}
+                    size="icon-sm"
+                    variant={onBackdrop ? "media-navigation" : "ghost-muted"}
+                  />
+                }
+              />
+            }
+            label={gt`Environment: ${{ environment: activeEnvironmentLabel }}`}
+            side="bottom"
+          >
+            {selectedEnvironment !== null ? (
+              <EnvironmentMachineIcon
+                kind={environmentMachineById.get(selectedEnvironment.environmentId) ?? "server"}
+                className="size-3.5"
+              />
+            ) : (
+              <ServerIcon className="size-3.5" />
+            )}
+            {selectedEnvironment !== null ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-primary"
+              />
+            ) : null}
+          </SharedTooltipTrigger>
+          <MenuPopup align="end">
+            <MenuGroup>
+              <MenuGroupLabel>
+                <T context="filter menu heading">Environment</T>
+              </MenuGroupLabel>
+              <MenuRadioGroup
+                value={selectedEnvironment?.environmentId ?? ALL_ENVIRONMENTS_VALUE}
+                onValueChange={(value) => {
+                  if (value === ALL_ENVIRONMENTS_VALUE) {
+                    selectEnvironment(null);
+                    return;
+                  }
+                  const matched = environments.find(
+                    (environment) => environment.environmentId === value,
+                  );
+                  if (matched) selectEnvironment(matched.environmentId);
+                }}
+              >
+                <MenuRadioItem value={ALL_ENVIRONMENTS_VALUE} closeOnClick>
+                  <span className="flex items-center gap-2">
+                    <span className="flex-1">
+                      <T>All environments</T>
+                    </span>
+                    <MenuRadioItemIndicator />
+                  </span>
+                </MenuRadioItem>
+                <MenuSeparator />
+                {environments.map((environment) => (
+                  <MenuRadioItem
+                    key={environment.environmentId}
+                    value={environment.environmentId}
+                    closeOnClick
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <EnvironmentMachineIcon
+                        kind={environmentMachineById.get(environment.environmentId) ?? "server"}
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                      />
+                      <span className="min-w-0 flex-1 truncate">{environment.label}</span>
+                      <MenuRadioItemIndicator />
+                    </span>
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </MenuGroup>
+          </MenuPopup>
+        </Menu>
+      ) : null}
       <Menu>
         <SharedTooltipTrigger
           render={

@@ -17,6 +17,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     projectExpandedById: {},
     projectOrder: [],
     sidebarProjectScopeKeys: [],
+    sidebarEnvironmentScopeId: null,
     threadLastVisitedAtById: {},
     sidebarActiveSortMode: "manual",
     defaultAdvertisedEndpointKey: null,
@@ -88,9 +89,24 @@ describe("parsePersistedState", () => {
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
+      sidebarEnvironmentScopeId: null,
       sidebarActiveSortMode: "manual",
       pullRequestMergeMethod: "merge",
     });
+  });
+
+  it("sanitizes sidebarEnvironmentScopeId and drops empty or invalid values", () => {
+    expect(
+      parsePersistedState({ sidebarEnvironmentScopeId: "env-remote" }).sidebarEnvironmentScopeId,
+    ).toBe("env-remote");
+    expect(parsePersistedState({ sidebarEnvironmentScopeId: "" }).sidebarEnvironmentScopeId).toBe(
+      null,
+    );
+    expect(
+      parsePersistedState({
+        sidebarEnvironmentScopeId: 42 as unknown as string,
+      }).sidebarEnvironmentScopeId,
+    ).toBe(null);
   });
 
   it("sanitizes sidebarActiveSortMode and falls back to manual for unknown values", () => {
@@ -166,6 +182,7 @@ describe("uiStateStore persistence", () => {
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
+      sidebarEnvironmentScopeId: null,
       sidebarProjectScopeKey: null,
       sidebarActiveSortMode: "manual",
       pullRequestMergeMethod: "merge",

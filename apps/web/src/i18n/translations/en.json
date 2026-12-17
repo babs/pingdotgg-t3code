@@ -23141,5 +23141,11 @@
   "b5923ac479067043": ["Sort threads: ", ["sort"]],
   "fe0190f4f53ba595": "Fancy",
   "2e3f800399434765": "Boring",
-  "2ceb5dea10ff1900": "Sort threads"
+  "2ceb5dea10ff1900": "Sort threads",
+  "062a4e6f6abe1ca0": ["No active threads in ", ["environment"]],
+  "da35e3424443713f": "No active threads in this environment",
+  "640576e9fe1e53c0": ["No threads in ", ["environment"], " yet"],
+  "809d6a876241cce1": "No threads in this environment yet",
+  "c4664e872a13bbbb": "Filter threads by environment",
+  "e5a921a1d9c45db5": "Environment"
 }

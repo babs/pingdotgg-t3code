@@ -1,8 +1,13 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { type SidebarRouteReveal, useActiveRowReveal } from "./routeReveal";
+import {
+  resolveSidebarRouteReveal,
+  type SidebarRouteReveal,
+  useActiveRowReveal,
+} from "./routeReveal";
 
 const ROW_HEIGHT_PX = 24;
 
@@ -168,5 +173,60 @@ describe("useActiveRowReveal", () => {
     } finally {
       window.removeEventListener("error", onError);
     }
+  });
+});
+
+describe("resolveSidebarRouteReveal environment scope widening", () => {
+  const envA = EnvironmentId.make("env-a");
+  const envB = EnvironmentId.make("env-b");
+  const makeThread = (environmentId: EnvironmentId, projectId: string, id: string) => {
+    const threadId = ThreadId.make(id);
+    return {
+      id: threadId,
+      environmentId,
+      projectId,
+      archivedAt: null,
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: threadId,
+      },
+    };
+  };
+
+  it("widens only environment scope when the target thread belongs to the same grouped project on another environment", () => {
+    const threadB = makeThread(envB, "proj-b", "thread-b");
+    const result = resolveSidebarRouteReveal({
+      reveal: newReveal(),
+      routeKey: `${envB}:thread-b`,
+      routeKeyInPlace: false,
+      isSearching: false,
+      environmentId: envA,
+      scopedProjectKeys: new Set([`${envA}:proj-a`]),
+      unfilteredScopedProjectKeys: new Set([`${envA}:proj-a`, `${envB}:proj-b`]),
+      delegatedUnderParent: new Set(),
+      findThread: () => threadB,
+    });
+    expect(result.widensEnvironmentScope).toBe(true);
+    expect(result.widensProjectScope).toBe(false);
+    expect(result.widensScope).toBe(true);
+  });
+
+  it("keeps environment scope when widening project scope on the same environment", () => {
+    const threadA2 = makeThread(envA, "proj-other", "thread-a2");
+    const result = resolveSidebarRouteReveal({
+      reveal: newReveal(),
+      routeKey: `${envA}:thread-a2`,
+      routeKeyInPlace: false,
+      isSearching: false,
+      environmentId: envA,
+      scopedProjectKeys: new Set([`${envA}:proj-a`]),
+      unfilteredScopedProjectKeys: new Set([`${envA}:proj-a`]),
+      delegatedUnderParent: new Set(),
+      findThread: () => threadA2,
+    });
+    expect(result.widensEnvironmentScope).toBe(false);
+    expect(result.widensProjectScope).toBe(true);
+    expect(result.widensScope).toBe(true);
   });
 });

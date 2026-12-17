@@ -1365,3 +1365,86 @@ describe("sidebar thread group collapse", () => {
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
   });
 });
+
+describe("sidebar environment scope filter", () => {
+  it("filters listed threads and shows an empty state with reset when the scoped environment has none", async () => {
+    using stack = new DisposableStack();
+    const localId = EnvironmentId.make("env-local");
+    const remoteId = EnvironmentId.make("env-remote");
+    const emptyEnvId = EnvironmentId.make("env-empty");
+    const previousEnvScope = useUiStateStore.getState().sidebarEnvironmentScopeId;
+    const previousProjectScope = useUiStateStore.getState().sidebarProjectScopeKeys;
+    stack.defer(() => {
+      useUiStateStore.getState().setSidebarEnvironmentScopeId(previousEnvScope);
+      useUiStateStore.getState().setSidebarProjectScopeKeys(previousProjectScope);
+      vi.mocked(useEnvironmentIdentities).mockRestore();
+      vi.mocked(useProjects).mockRestore();
+      vi.mocked(useQuietThreadShells).mockRestore();
+      vi.mocked(useServerConfigs).mockRestore();
+      vi.mocked(useThreadRouteTarget).mockRestore();
+      vi.mocked(useHandleNewThread).mockRestore();
+    });
+
+    const localProject: Project = { ...project("local-app"), environmentId: localId };
+    const remoteProject: Project = { ...project("remote-app"), environmentId: remoteId };
+    const localThread = makeThreadFixture({
+      environmentId: localId,
+      id: ThreadId.make("thread-local"),
+      projectId: localProject.id,
+      title: "Local work",
+    });
+    const remoteThread = makeThreadFixture({
+      environmentId: remoteId,
+      id: ThreadId.make("thread-remote"),
+      projectId: remoteProject.id,
+      title: "Remote work",
+    });
+
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: localId, label: "Local" },
+      { environmentId: remoteId, label: "Remote VM" },
+      { environmentId: emptyEnvId, label: "Empty Box" },
+    ]);
+    vi.mocked(useProjects).mockReturnValue([localProject, remoteProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([localThread, remoteThread]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [localId, { environment: { environmentId: localId } } as never],
+        [remoteId, { environment: { environmentId: remoteId } } as never],
+        [emptyEnvId, { environment: { environmentId: emptyEnvId } } as never],
+      ]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: localId, projectId: localProject.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    useUiStateStore.getState().setSidebarProjectScopeKeys([]);
+    useUiStateStore.getState().setSidebarEnvironmentScopeId(remoteId);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByText("Remote work")).toBeVisible();
+    await expect.element(screen.getByText("Local work")).not.toBeInTheDocument();
+
+    useUiStateStore.getState().setSidebarEnvironmentScopeId(emptyEnvId);
+    await expect.element(screen.getByText("No threads in Empty Box yet")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Show all environments" }));
+    expect(useUiStateStore.getState().sidebarEnvironmentScopeId).toBe(null);
+    await expect.element(screen.getByText("Local work")).toBeVisible();
+    await expect.element(screen.getByText("Remote work")).toBeVisible();
+  });
+});

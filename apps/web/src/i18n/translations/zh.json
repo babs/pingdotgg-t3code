@@ -21865,5 +21865,11 @@
   "b5923ac479067043": ["Sort threads: ", ["sort"]],
   "fe0190f4f53ba595": "Fancy",
   "2e3f800399434765": "Boring",
-  "2ceb5dea10ff1900": "Sort threads"
+  "2ceb5dea10ff1900": "Sort threads",
+  "062a4e6f6abe1ca0": [["environment"], " 中没有活跃会话"],
+  "da35e3424443713f": "此环境中没有活跃会话",
+  "640576e9fe1e53c0": [["environment"], " 中暂无会话"],
+  "809d6a876241cce1": "此环境中暂无会话",
+  "c4664e872a13bbbb": "按环境筛选会话",
+  "e5a921a1d9c45db5": "环境"
 }

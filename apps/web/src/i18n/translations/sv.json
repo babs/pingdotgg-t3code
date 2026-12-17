@@ -23282,5 +23282,11 @@
   "b5923ac479067043": ["Sort threads: ", ["sort"]],
   "fe0190f4f53ba595": "Fancy",
   "2e3f800399434765": "Boring",
-  "2ceb5dea10ff1900": "Sort threads"
+  "2ceb5dea10ff1900": "Sort threads",
+  "062a4e6f6abe1ca0": ["Inga aktiva trådar i ", ["environment"]],
+  "da35e3424443713f": "Inga aktiva trådar i den här miljön",
+  "640576e9fe1e53c0": ["Inga trådar i ", ["environment"], " än"],
+  "809d6a876241cce1": "Inga trådar i den här miljön än",
+  "c4664e872a13bbbb": "Filtrera trådar efter miljö",
+  "e5a921a1d9c45db5": "Miljö"
 }
