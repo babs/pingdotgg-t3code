@@ -302,6 +302,7 @@ const ComposerCitationCommentContext = createContext<{
     citeKey: string,
     open: boolean,
     voiceIdentity?: AssistantCitationOccurrence | undefined,
+    sourceAnchor?: AssistantCitationSourceAnchor | undefined,
   ) => void;
   onDraftChange: (citeKey: string, comment: string) => void;
   onSubmitAndSend: () => boolean;
@@ -751,12 +752,13 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
           open: commentTarget !== null,
           sourceAnchor: commentTarget?.sourceAnchor,
           speechTarget,
-          onOpenChange: (open) => {
+          onOpenChange: (open, nextSourceAnchor) => {
             if (open && !editor.isEditable) return;
             commentContext.onOpenChange(
               citeKey,
               open,
               open ? resolveAssistantCitationOccurrence(editor.state.doc, citeKey) : undefined,
+              nextSourceAnchor,
             );
           },
           ...(removeOnCancel ? { onCancel: onRemove } : {}),
@@ -1455,12 +1457,13 @@ function ComposerPromptEditorTiptapInner(
       nodeKey: string,
       open: boolean,
       voiceIdentity?: AssistantCitationOccurrence | undefined,
+      sourceAnchor?: AssistantCitationSourceAnchor | undefined,
     ) => {
       if (!open && citationDraftRef.current?.key === nodeKey) citationDraftRef.current = null;
       setOpenCitation((current) => {
         if (open) {
-          if (current?.key === nodeKey) return current;
-          return { key: nodeKey, voiceIdentity };
+          if (current?.key === nodeKey && current.sourceAnchor === sourceAnchor) return current;
+          return { key: nodeKey, voiceIdentity, ...(sourceAnchor ? { sourceAnchor } : {}) };
         }
         return current?.key === nodeKey ? null : current;
       });

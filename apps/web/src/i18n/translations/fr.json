@@ -23892,5 +23892,8 @@
   "2e3f800399434765": "Boring",
   "2ceb5dea10ff1900": "Trier les fils",
   "c4664e872a13bbbb": "Filtrer les fils par environnement",
-  "e5a921a1d9c45db5": "Environnement"
+  "e5a921a1d9c45db5": "Environnement",
+  "e02e5045b3bc6c00": "Commentaires de citation",
+  "80d2002c5e79da6b": ["Modifier le commentaire pour ", ["quote"]],
+  "32ad6b9868508897": "Commentaire"
 }

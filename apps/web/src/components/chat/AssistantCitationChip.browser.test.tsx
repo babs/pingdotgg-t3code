@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import "~/index.css";
-import { act, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import {
   ComposerPromptEditorTiptap,
   type ComposerPromptEditorHandle,
@@ -121,6 +121,7 @@ vi.mock(import("@tanstack/react-router"), async (importOriginal) => ({
 }));
 
 import { AssistantCitationChip } from "./AssistantCitationChip";
+import { AssistantCitationHoverBubble } from "./AssistantCitationHoverBubble";
 
 const citation = {
   version: 1 as const,
@@ -507,5 +508,273 @@ describe("citation comment voice persistence across thread switches", () => {
     expect(textarea()).toBeNull();
     await finishEscaped("must not be written after escape");
     expect(storedPrompts["thread-keepalive"]).toBe(expectedSaved);
+  });
+});
+
+describe("draft citation source hover feedback", () => {
+  function rectCenterForSubstring(source: HTMLElement, needle: string) {
+    const node = source.firstChild!;
+    const full = node.textContent ?? "";
+    const start = full.indexOf(needle);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, start + needle.length);
+    const rect = range.getClientRects().item(0) ?? range.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }
+
+  function HoverHarness({
+    citations,
+    onEditCalled,
+  }: {
+    citations: ReadonlyArray<AssistantCitation>;
+    onEditCalled?: (
+      citation: AssistantCitation,
+      anchor: AssistantCitationSourceAnchor | undefined,
+    ) => void;
+  }) {
+    const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+    const [openIndex, setOpenIndex] = useState<number | null>(null);
+    const [openAnchor, setOpenAnchor] = useState<AssistantCitationSourceAnchor | undefined>(
+      undefined,
+    );
+    return (
+      <div>
+        <div ref={setViewport} data-assistant-citation-viewport="true">
+          <p
+            data-assistant-citation-source={citation.messageId}
+            data-assistant-citation-environment={citation.environmentId}
+            data-assistant-citation-thread={citation.threadId}
+          >
+            La cle de reprise utilise le vrai chemin du home Claude.
+          </p>
+          <AssistantCitationHoverBubble viewport={viewport} />
+        </div>
+        <div>
+          {citations.map((item, index) => (
+            <AssistantCitationChip
+              key={`${item.start}-${item.end}-${item.text}`}
+              citation={item}
+              commentEditor={{
+                open: openIndex === index,
+                sourceAnchor: openIndex === index ? openAnchor : undefined,
+                onOpenChange: (open, anchor) => {
+                  setOpenIndex(open ? index : null);
+                  setOpenAnchor(open ? anchor : undefined);
+                  if (open) onEditCalled?.(item, anchor);
+                },
+                onSave: () => true,
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  it("highlights the chip immediately without a bubble for a comment-less citation, and opens a stacked bubble for overlapping commented citations", async () => {
+    mocks.observeSource.mockReset().mockReturnValue(mocks.dispose);
+    using _timers = fakeTimers();
+
+    const fullText = "La cle de reprise utilise le vrai chemin du home Claude.";
+    const makeCite = (needle: string, comment?: string): AssistantCitation => {
+      const start = fullText.indexOf(needle);
+      return {
+        ...citation,
+        text: needle,
+        start,
+        end: start + needle.length,
+        prefix: fullText.slice(Math.max(0, start - 8), start),
+        suffix: fullText.slice(start + needle.length, start + needle.length + 8),
+        ...(comment ? { comment } : {}),
+      };
+    };
+
+    const sentenceCite = makeCite(
+      "La cle de reprise utilise le vrai chemin",
+      "Comment on the full sentence",
+    );
+    const wordCite = makeCite("reprise", "Comment on reprise only");
+    const plainCite = makeCite("home Claude");
+    const editCalls: Array<{
+      citation: AssistantCitation;
+      anchor: AssistantCitationSourceAnchor | undefined;
+    }> = [];
+
+    await using screen = await render(
+      <HoverHarness
+        citations={[sentenceCite, wordCite, plainCite]}
+        onEditCalled={(item, anchor) => editCalls.push({ citation: item, anchor })}
+      />,
+    );
+
+    const source = screen.container.querySelector<HTMLElement>("[data-assistant-citation-source]")!;
+    const chips = () => [
+      ...screen.container.querySelectorAll<HTMLElement>('[data-assistant-citation-chip="true"]'),
+    ];
+    const bubble = () => document.querySelector<HTMLElement>('[data-citation-hover-bubble="true"]');
+
+    // 1. Hovering a citation without a comment lights up its chip immediately and never opens a bubble.
+    const plainPt = rectCenterForSubstring(source, "home Claude");
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: plainPt.x, clientY: plainPt.y }),
+      );
+    });
+    expect(chips()[2]?.dataset.citationSourceHovered).toBe("true");
+    expect(chips()[0]?.dataset.citationSourceHovered).toBeUndefined();
+    expect(chips()[1]?.dataset.citationSourceHovered).toBeUndefined();
+    await act(async () => {
+      vi.advanceTimersByTime(320);
+    });
+    expect(bubble()).toBeNull();
+
+    // 2. Hovering "reprise" (nested inside the sentence) highlights BOTH chips immediately
+    // and stacks the shortest citation first in the bubble after the 250ms delay.
+    const wordPt = rectCenterForSubstring(source, "reprise");
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: wordPt.x, clientY: wordPt.y }),
+      );
+    });
+    expect(chips()[0]?.dataset.citationSourceHovered).toBe("true");
+    expect(chips()[1]?.dataset.citationSourceHovered).toBe("true");
+    expect(chips()[2]?.dataset.citationSourceHovered).toBeUndefined();
+    expect(bubble()).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(260);
+    });
+    expect(bubble()).not.toBeNull();
+    const bubbleText = bubble()!.textContent ?? "";
+    expect(bubbleText).toContain("reprise");
+    expect(bubbleText).toContain("La cle de reprise utilise le vrai chemin");
+    expect(bubbleText.split("Comment on reprise only")).toHaveLength(2);
+    expect(bubbleText.split("Comment on the full sentence")).toHaveLength(2);
+    expect(bubbleText.indexOf("Comment on reprise only")).toBeGreaterThanOrEqual(0);
+    expect(bubbleText.indexOf("Comment on the full sentence")).toBeGreaterThan(
+      bubbleText.indexOf("Comment on reprise only"),
+    );
+
+    // 3. Moving onto "vrai chemin" (sentence only) drops the word chip highlight and updates the bubble after the switch grace.
+    const sentenceOnlyPt = rectCenterForSubstring(source, "vrai chemin");
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: sentenceOnlyPt.x,
+          clientY: sentenceOnlyPt.y,
+        }),
+      );
+    });
+    expect(chips()[0]?.dataset.citationSourceHovered).toBe("true");
+    expect(chips()[1]?.dataset.citationSourceHovered).toBeUndefined();
+    // During the 160ms switch grace, the bubble stays stable so crossing an enclosing line into the bubble does not drop it.
+    expect(bubble()?.textContent).toContain("Comment on reprise only");
+    await act(async () => {
+      vi.advanceTimersByTime(170);
+    });
+    const updatedText = bubble()?.textContent ?? "";
+    expect(updatedText).toContain("Comment on the full sentence");
+    expect(updatedText).not.toContain("Comment on reprise only");
+
+    // 4. Scrolling an unrelated container keeps the bubble open; pressing down inside the bubble keeps it open; scrolling an inner element inside the source closes it.
+    const unrelatedScrollBox = document.createElement("div");
+    unrelatedScrollBox.textContent = "composer selection";
+    document.body.append(unrelatedScrollBox);
+    await act(async () => {
+      unrelatedScrollBox.dispatchEvent(new Event("scroll"));
+    });
+    expect(bubble()).not.toBeNull();
+
+    // Dragging/nudging with buttons pressed inside the bubble must not dismiss it before click.
+    const editBtn = bubble()!.querySelector<HTMLButtonElement>("button")!;
+    await act(async () => {
+      editBtn.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 1 }));
+    });
+    expect(bubble()).not.toBeNull();
+
+    // 5. Clicking Edit in the bubble dismisses it and opens the comment editor with a fresh source anchor.
+    await act(async () => editBtn.click());
+    expect(bubble()).toBeNull();
+    expect(editCalls).toHaveLength(1);
+    expect(editCalls[0]?.citation.text).toBe(sentenceCite.text);
+    expect(editCalls[0]?.anchor?.source).toBe(source);
+    expect(textarea()?.value).toBe("Comment on the full sentence");
+
+    // Close editor, then verify: selection outside sources still allows hover; viewport and inner-source scroll clear hover; window blur cancels pending timer.
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    const externalRange = document.createRange();
+    externalRange.selectNodeContents(unrelatedScrollBox);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(externalRange);
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: plainPt.x, clientY: plainPt.y }),
+      );
+    });
+    expect(chips()[2]?.dataset.citationSourceHovered).toBe("true");
+    window.getSelection()?.removeAllRanges();
+    unrelatedScrollBox.remove();
+
+    const viewport = screen.container.querySelector<HTMLElement>(
+      "[data-assistant-citation-viewport]",
+    )!;
+    await act(async () => {
+      viewport.dispatchEvent(new Event("scroll"));
+    });
+    expect(chips()[2]?.dataset.citationSourceHovered).toBeUndefined();
+
+    const innerScrollBox = document.createElement("pre");
+    source.append(innerScrollBox);
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: plainPt.x, clientY: plainPt.y }),
+      );
+    });
+    expect(chips()[2]?.dataset.citationSourceHovered).toBe("true");
+    await act(async () => {
+      innerScrollBox.dispatchEvent(new Event("scroll"));
+    });
+    expect(chips()[2]?.dataset.citationSourceHovered).toBeUndefined();
+    innerScrollBox.remove();
+
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: wordPt.x, clientY: wordPt.y }),
+      );
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+      vi.advanceTimersByTime(300);
+    });
+    expect(bubble()).toBeNull();
+    expect(chips()[0]?.dataset.citationSourceHovered).toBeUndefined();
+
+    // 6. Pruning one stacked citation while the pointer is inside the bubble keeps the remaining item open.
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: wordPt.x, clientY: wordPt.y }),
+      );
+      vi.advanceTimersByTime(260);
+    });
+    expect(bubble()).not.toBeNull();
+    await act(async () => {
+      bubble()!.dispatchEvent(new PointerEvent("pointerenter", { bubbles: false }));
+    });
+    await screen.rerender(
+      <HoverHarness
+        citations={[sentenceCite, plainCite]}
+        onEditCalled={(item, anchor) => editCalls.push({ citation: item, anchor })}
+      />,
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(bubble()).not.toBeNull();
+    expect(bubble()?.textContent).toContain("Comment on the full sentence");
   });
 });
