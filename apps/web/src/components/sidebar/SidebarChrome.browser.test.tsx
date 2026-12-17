@@ -61,6 +61,7 @@ describe("SidebarChromeHeader view controls", () => {
 
     const recentItem = page.getByRole("menuitemradio", { name: "Recent activity" });
     await expect.element(recentItem).toBeVisible();
+    expect(getComputedStyle(recentItem.element()).userSelect).toBe("none");
     await userEvent.click(recentItem);
     await expect.element(recentItem).not.toBeInTheDocument();
 
@@ -131,12 +132,14 @@ describe("SidebarChromeHeader view controls", () => {
     await expect.element(remoteItem).not.toBeInTheDocument();
     expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([localId, cloudId]);
 
-    // Shift+click adds a second environment without closing the menu.
+    // Shift+click adds a second environment without closing the menu or selecting text.
     await userEvent.click(envButton);
     const cloudItem = page.getByRole("menuitemcheckbox", { name: "Cloud Box" });
     await expect.element(cloudItem).toBeVisible();
+    expect(getComputedStyle(cloudItem.element()).userSelect).toBe("none");
     await userEvent.click(cloudItem, { modifiers: ["Shift"] });
     await expect.element(cloudItem).toBeVisible();
+    expect(window.getSelection()?.toString() ?? "").toBe("");
     expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([localId]);
 
     // Shift+click on an already selected environment removes it while keeping the menu open.
