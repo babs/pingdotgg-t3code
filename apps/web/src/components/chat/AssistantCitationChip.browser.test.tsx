@@ -3,7 +3,7 @@ import {
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "@t3tools/shared/assistantCitations";
-import { createRef, useState, type ReactNode } from "react";
+import { createRef, useEffect, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -19,6 +19,11 @@ import { ComposerContextActionsContext } from "../composerContextActions";
 import { chooseAudioDestination } from "../../speech/voiceConsent";
 import { HiddenThreadContext } from "./backgroundThread";
 import { GlobalVoiceInputIndicator } from "./GlobalVoiceInputIndicator";
+import {
+  syncSentCitationHighlights,
+  unregisterSentCitationHighlights,
+} from "./assistantCitationDraftHighlights";
+import type { SentCitationRecord } from "./sentCitationsIndex";
 
 const mocks = vi.hoisted(() => ({
   observeSource: vi.fn(),
@@ -762,5 +767,156 @@ describe("draft citation source hover feedback", () => {
     });
     expect(bubble()).not.toBeNull();
     expect(bubble()?.textContent).toContain("Comment on the full sentence");
+  });
+
+  it("highlights sent citations, previews comments or reply excerpts, coexists with drafts, and jumps to the reply", async () => {
+    mocks.observeSource.mockReset().mockReturnValue(mocks.dispose);
+    using _timers = fakeTimers();
+
+    const fullText = "La cle de reprise utilise le vrai chemin du home Claude.";
+    const makeCite = (needle: string, comment?: string): AssistantCitation => {
+      const start = fullText.indexOf(needle);
+      return {
+        ...citation,
+        text: needle,
+        start,
+        end: start + needle.length,
+        prefix: fullText.slice(Math.max(0, start - 8), start),
+        suffix: fullText.slice(start + needle.length, start + needle.length + 8),
+        ...(comment ? { comment } : {}),
+      };
+    };
+
+    const commentedSent: SentCitationRecord = {
+      key: "user-1:0",
+      citation: makeCite("reprise", "Saved note on reprise"),
+      userMessageId: MessageId.make("user-1"),
+      userRowId: "row:user-1",
+      userRowIndex: 2,
+      userCreatedAt: "2026-12-18T09:15:00.000Z",
+      replyExcerpt: "Follow-up reply text",
+    };
+    const excerptOnlySent: SentCitationRecord = {
+      key: "user-2:0",
+      citation: makeCite("home Claude"),
+      userMessageId: MessageId.make("user-2"),
+      userRowId: "row:user-2",
+      userRowIndex: 4,
+      userCreatedAt: "2026-12-18T09:20:00.000Z",
+      replyExcerpt: "Where does this path come from?",
+    };
+    const draftOnSameWord = makeCite("reprise", "Draft follow-up on reprise");
+    const jumpedRecords: SentCitationRecord[] = [];
+
+    function SentAndDraftHarness({
+      showSource,
+      drafts,
+    }: {
+      showSource: boolean;
+      drafts: ReadonlyArray<AssistantCitation>;
+    }) {
+      const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+      useEffect(() => {
+        if (!viewport) return;
+        const bySource = new Map<MessageId, ReadonlyArray<SentCitationRecord>>([
+          [citation.messageId, [commentedSent, excerptOnlySent]],
+        ]);
+        syncSentCitationHighlights(
+          viewport,
+          { environmentId: citation.environmentId, threadId: citation.threadId },
+          bySource,
+          (record) => jumpedRecords.push(record),
+        );
+        return () => unregisterSentCitationHighlights(viewport);
+      }, [viewport]);
+
+      return (
+        <div>
+          <div ref={setViewport} data-assistant-citation-viewport="true">
+            {showSource ? (
+              <p
+                data-assistant-citation-source={citation.messageId}
+                data-assistant-citation-environment={citation.environmentId}
+                data-assistant-citation-thread={citation.threadId}
+              >
+                {fullText}
+              </p>
+            ) : null}
+            <AssistantCitationHoverBubble viewport={viewport} />
+          </div>
+          <div>
+            {drafts.map((item) => (
+              <AssistantCitationChip
+                key={`${item.start}-${item.end}-${item.text}`}
+                citation={item}
+                commentEditor={{
+                  open: false,
+                  onOpenChange: () => {},
+                  onSave: () => true,
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    await using screen = await render(<SentAndDraftHarness showSource={false} drafts={[]} />);
+
+    // 1. Mounting the source later (e.g. expanding a collapsed plan) paints sent highlights via MutationObserver.
+    await screen.rerender(<SentAndDraftHarness showSource={true} drafts={[draftOnSameWord]} />);
+    await act(async () => {
+      vi.advanceTimersByTime(32);
+    });
+
+    const source = document.querySelector<HTMLElement>(
+      `[data-assistant-citation-source="${citation.messageId}"]`,
+    )!;
+    expect(source.hasAttribute("data-citation-sent-highlights")).toBe(true);
+    expect(source.hasAttribute("data-citation-draft-highlights")).toBe(true);
+    expect(CSS.highlights?.get("t3-assistant-citation-sent")?.priority).toBe(-6);
+    expect(CSS.highlights?.get("t3-assistant-citation-draft")?.priority).toBe(-4);
+
+    const bubble = () => document.querySelector<HTMLElement>('[data-citation-hover-bubble="true"]');
+
+    // 2. Hovering an uncommented sent passage previews the user reply excerpt and Jump to reply.
+    const homePt = rectCenterForSubstring(source, "home Claude");
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: homePt.x, clientY: homePt.y }),
+      );
+      vi.advanceTimersByTime(130);
+    });
+    expect(CSS.highlights?.get("t3-assistant-citation-sent-hover")?.priority).toBe(-5);
+    expect(bubble()?.textContent).toContain("Where does this path come from?");
+    expect(bubble()?.textContent).toContain("Jump to reply");
+
+    // 3. Clicking Jump to reply closes the bubble and invokes the jump callback with the matching record.
+    const jumpBtn = bubble()!.querySelector<HTMLButtonElement>("button")!;
+    await act(async () => {
+      jumpBtn.click();
+    });
+    expect(bubble()).toBeNull();
+    expect(jumpedRecords).toEqual([excerptOnlySent]);
+
+    // 4. Hovering a passage with BOTH a draft and a sent citation lists Draft first, then sent.
+    const reprisePt = rectCenterForSubstring(source, "reprise");
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: reprisePt.x,
+          clientY: reprisePt.y,
+        }),
+      );
+      vi.advanceTimersByTime(130);
+    });
+    const mixedText = bubble()?.textContent ?? "";
+    expect(mixedText).toContain("Draft");
+    expect(mixedText).toContain("Draft follow-up on reprise");
+    expect(mixedText).toContain("Saved note on reprise");
+    expect(mixedText.indexOf("Draft follow-up on reprise")).toBeLessThan(
+      mixedText.indexOf("Saved note on reprise"),
+    );
   });
 });

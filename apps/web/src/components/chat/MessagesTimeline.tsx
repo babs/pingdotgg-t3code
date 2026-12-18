@@ -92,6 +92,12 @@ import {
   rememberTimelinePosition,
 } from "./timelineScrollAnchoring";
 import { AssistantCitationHoverBubble } from "./AssistantCitationHoverBubble";
+import {
+  syncSentCitationHighlights,
+  unregisterSentCitationHighlights,
+} from "./assistantCitationDraftHighlights";
+import { HiddenThreadContext } from "./backgroundThread";
+import { deriveSentCitationsBySource, type SentCitationRecord } from "./sentCitationsIndex";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import type { ShortcutMatchContext } from "~/keybindings";
@@ -482,6 +488,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     useAtomValue(serverEnvironment.configValueAtom(activeThreadEnvironmentId))?.environment.platform
       .os === "windows";
   const gt = useGT();
+  const hiddenThread = use(HiddenThreadContext);
   const canvas = use(ChatCanvasTimelineContext);
   const previewEndInset = canvas?.previewEndInset;
   const contentInsetEndAdjustment =
@@ -908,6 +915,50 @@ const ConversationTimeline = memo(function ConversationTimeline({
     setFullscreenAppRowId((current) => (fullscreen ? rowId : current === rowId ? null : current));
   };
   const selectedRowIds = useSelectedTimelineRowIds(timelineViewportElement);
+  const sentCitationsBySource = deriveSentCitationsBySource(
+    rows,
+    hiddenThread ? null : citationThreadRef,
+  );
+  const handleJumpToSentCitation = useStableCallback((record: SentCitationRecord) => {
+    const index =
+      rows[record.userRowIndex]?.id === record.userRowId
+        ? record.userRowIndex
+        : rows.findIndex((row) => row.id === record.userRowId);
+    if (index === -1) return;
+    navigateTimeline();
+    void listRef.current?.scrollToIndex({
+      index,
+      animated: !prefersReducedMotion,
+      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases sent citation highlights when this viewport unmounts or moves off-screen
+  useEffect(() => {
+    if (!timelineViewportElement || hiddenThread) return;
+    return () => {
+      unregisterSentCitationHighlights(timelineViewportElement);
+    };
+  }, [timelineViewportElement, hiddenThread]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes sent citation underlines and hover previews for this viewport
+  useEffect(() => {
+    if (!timelineViewportElement) return;
+    if (hiddenThread || !citationThreadRef || sentCitationsBySource.size === 0) {
+      unregisterSentCitationHighlights(timelineViewportElement);
+      return;
+    }
+    syncSentCitationHighlights(
+      timelineViewportElement,
+      citationThreadRef,
+      sentCitationsBySource,
+      handleJumpToSentCitation,
+    );
+  }, [
+    timelineViewportElement,
+    hiddenThread,
+    citationThreadRef,
+    sentCitationsBySource,
+    handleJumpToSentCitation,
+  ]);
   const alwaysRenderIndices = [
     ...(restoringAlwaysRender?.indices ?? []),
     ...timelineRowSpanIndices(rows, selectedRowIds),
@@ -1730,7 +1781,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}
           >
-            <AssistantCitationHoverBubble viewport={timelineViewportElement} />
+            <AssistantCitationHoverBubble
+              viewport={timelineViewportElement}
+              timestampFormat={timestampFormat}
+            />
             {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
             citationThreadRef ? (
               <AssistantSelectionToolbar

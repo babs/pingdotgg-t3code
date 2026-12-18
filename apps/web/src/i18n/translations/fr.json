@@ -23562,5 +23562,11 @@
   "32ad6b9868508897": "Commentaire",
   "8a025e38cd64c5ea": "Impossible d’ouvrir la fenêtre du panneau",
   "e1869796bcbb47b1": "Ramener le panneau dans la fenêtre principale",
-  "f240b226d5a90ff6": "Ouvrir le panneau dans une nouvelle fenêtre"
+  "f240b226d5a90ff6": "Ouvrir le panneau dans une nouvelle fenêtre",
+  "96cd6c649284aad3": ["Aller à la réponse citant ", ["quote"]],
+  "50173491c220e8dd": "Aller à la réponse",
+  "a94f4f487f873c7c": "Brouillon",
+  "ce25abe2648c1184": "Cité dans la réponse",
+  "bd0e9ad01eb6d04c": "Cité",
+  "b84c6ad6f6f1d774": "Aller à la réponse"
 }

@@ -23525,5 +23525,11 @@
   "32ad6b9868508897": "Comment",
   "8a025e38cd64c5ea": "Das Panel-Fenster konnte nicht geöffnet werden",
   "e1869796bcbb47b1": "Panel ins Hauptfenster zurückholen",
-  "f240b226d5a90ff6": "Panel in neuem Fenster öffnen"
+  "f240b226d5a90ff6": "Panel in neuem Fenster öffnen",
+  "96cd6c649284aad3": ["Zur Antwort mit Zitat ", ["quote"], " springen"],
+  "50173491c220e8dd": "Zur Antwort springen",
+  "a94f4f487f873c7c": "Entwurf",
+  "ce25abe2648c1184": "In Antwort zitiert",
+  "bd0e9ad01eb6d04c": "Zitiert",
+  "b84c6ad6f6f1d774": "Zur Antwort springen"
 }

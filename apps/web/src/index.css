@@ -779,6 +779,40 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   [data-citation-draft-highlights] ::highlight(t3-assistant-citation-draft-hover) {
     background-color: color-mix(in oklab, var(--primary) 30%, transparent);
   }
+  [data-citation-sent-highlights]::highlight(t3-assistant-citation-sent),
+  [data-citation-sent-highlights] ::highlight(t3-assistant-citation-sent) {
+    text-decoration-line: underline;
+    text-decoration-style: dotted;
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: var(--citation-sent-underline);
+  }
+  [data-citation-sent-highlights]::highlight(t3-assistant-citation-sent-hover),
+  [data-citation-sent-highlights] ::highlight(t3-assistant-citation-sent-hover) {
+    background-color: var(--citation-sent-hover-bg);
+    text-decoration-line: underline;
+    text-decoration-style: solid;
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: var(--citation-sent-underline-hover);
+  }
+  @media (forced-colors: active) {
+    [data-citation-sent-highlights]::highlight(t3-assistant-citation-sent),
+    [data-citation-sent-highlights] ::highlight(t3-assistant-citation-sent) {
+      text-decoration-color: CanvasText;
+    }
+    [data-citation-sent-highlights]::highlight(t3-assistant-citation-sent-hover),
+    [data-citation-sent-highlights] ::highlight(t3-assistant-citation-sent-hover) {
+      background-color: Mark;
+      color: MarkText;
+      text-decoration-color: MarkText;
+    }
+    [data-citation-draft-highlights]::highlight(t3-assistant-citation-draft),
+    [data-citation-draft-highlights] ::highlight(t3-assistant-citation-draft),
+    [data-citation-draft-highlights]::highlight(t3-assistant-citation-draft-hover),
+    [data-citation-draft-highlights] ::highlight(t3-assistant-citation-draft-hover) {
+      background-color: Highlight;
+      color: HighlightText;
+    }
+  }
   :root {
     /* Keep the original T3 Code artwork palettes as the defaults. Built-in
        themes override them with their own pigments in the components layer. */
@@ -1271,6 +1305,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   /* Read aloud: a soft wash on the block being read and a strong one on the spoken word. */
   --read-aloud-block: color-mix(in srgb, var(--info) 9%, transparent);
   --read-aloud-word: color-mix(in srgb, var(--info) 32%, transparent);
+  /* Sent passage citations: subtle dotted underline at rest, soft wash + solid underline on hover. */
+  --citation-sent-underline: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
+  --citation-sent-underline-hover: color-mix(in oklab, var(--primary) 75%, transparent);
+  --citation-sent-hover-bg: color-mix(in oklab, var(--foreground) 8%, transparent);
   /* Messages from a guest link, and the sidebar Request status. */
   --guest: var(--color-fuchsia-500);
   --guest-foreground: var(--color-fuchsia-600);
@@ -1330,6 +1368,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --info-foreground: var(--color-blue-400);
     --read-aloud-block: color-mix(in srgb, var(--info) 22%, transparent);
     --read-aloud-word: color-mix(in srgb, var(--info) 55%, transparent);
+    --citation-sent-underline: color-mix(in oklab, var(--muted-foreground) 65%, transparent);
+    --citation-sent-underline-hover: color-mix(in oklab, var(--primary) 75%, transparent);
+    --citation-sent-hover-bg: color-mix(in oklab, var(--foreground) 13%, transparent);
     --guest-foreground: var(--color-fuchsia-300);
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);

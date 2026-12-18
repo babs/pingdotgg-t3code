@@ -23455,5 +23455,11 @@
   "32ad6b9868508897": "Comment",
   "8a025e38cd64c5ea": "No se pudo abrir la ventana del panel",
   "e1869796bcbb47b1": "Devolver el panel a la ventana principal",
-  "f240b226d5a90ff6": "Abrir el panel en una ventana nueva"
+  "f240b226d5a90ff6": "Abrir el panel en una ventana nueva",
+  "96cd6c649284aad3": ["Ir a la respuesta que cita ", ["quote"]],
+  "50173491c220e8dd": "Ir a la respuesta",
+  "a94f4f487f873c7c": "Borrador",
+  "ce25abe2648c1184": "Citado en la respuesta",
+  "bd0e9ad01eb6d04c": "Citado",
+  "b84c6ad6f6f1d774": "Ir a la respuesta"
 }
