@@ -612,7 +612,7 @@ describe("draft citation source hover feedback", () => {
     expect(bubble()).toBeNull();
 
     // 2. Hovering "reprise" (nested inside the sentence) highlights BOTH chips immediately
-    // and stacks the shortest citation first in the bubble after the 250ms delay.
+    // and stacks the shortest citation first in the bubble after the 120ms delay.
     const wordPt = rectCenterForSubstring(source, "reprise");
     await act(async () => {
       source.dispatchEvent(
@@ -625,7 +625,12 @@ describe("draft citation source hover feedback", () => {
     expect(bubble()).toBeNull();
 
     await act(async () => {
-      vi.advanceTimersByTime(260);
+      vi.advanceTimersByTime(110);
+    });
+    expect(bubble()).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(20);
     });
     expect(bubble()).not.toBeNull();
     const bubbleText = bubble()!.textContent ?? "";
@@ -740,7 +745,7 @@ describe("draft citation source hover feedback", () => {
       source.dispatchEvent(
         new PointerEvent("pointermove", { bubbles: true, clientX: wordPt.x, clientY: wordPt.y }),
       );
-      vi.advanceTimersByTime(260);
+      vi.advanceTimersByTime(130);
     });
     expect(bubble()).not.toBeNull();
     await act(async () => {
