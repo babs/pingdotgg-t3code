@@ -25493,5 +25493,11 @@
   "32ad6b9868508897": "Comment",
   "8a025e38cd64c5ea": "Nie udało się otworzyć okna panelu",
   "e1869796bcbb47b1": "Przywróć panel do okna głównego",
-  "f240b226d5a90ff6": "Otwórz panel w nowym oknie"
+  "f240b226d5a90ff6": "Otwórz panel w nowym oknie",
+  "96cd6c649284aad3": ["Przejdź do odpowiedzi cytującej ", ["quote"]],
+  "50173491c220e8dd": "Przejdź do odpowiedzi",
+  "a94f4f487f873c7c": "Wersja robocza",
+  "ce25abe2648c1184": "Zacytowano w odpowiedzi",
+  "bd0e9ad01eb6d04c": "Zacytowano",
+  "b84c6ad6f6f1d774": "Przejdź do odpowiedzi"
 }

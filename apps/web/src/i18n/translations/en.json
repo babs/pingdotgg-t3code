@@ -23482,5 +23482,11 @@
   "32ad6b9868508897": "Comment",
   "8a025e38cd64c5ea": "Could not open the panel window",
   "e1869796bcbb47b1": "Bring panel back to the main window",
-  "f240b226d5a90ff6": "Open panel in a new window"
+  "f240b226d5a90ff6": "Open panel in a new window",
+  "96cd6c649284aad3": ["Jump to reply citing ", ["quote"]],
+  "50173491c220e8dd": "Jump to reply",
+  "a94f4f487f873c7c": "Draft",
+  "ce25abe2648c1184": "Quoted in reply",
+  "bd0e9ad01eb6d04c": "Cited",
+  "b84c6ad6f6f1d774": "Jump to reply"
 }

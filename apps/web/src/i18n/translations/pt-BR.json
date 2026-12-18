@@ -23799,5 +23799,11 @@
   "32ad6b9868508897": "Comment",
   "8a025e38cd64c5ea": "Não foi possível abrir a janela do painel",
   "e1869796bcbb47b1": "Trazer o painel de volta para a janela principal",
-  "f240b226d5a90ff6": "Abrir o painel em uma nova janela"
+  "f240b226d5a90ff6": "Abrir o painel em uma nova janela",
+  "96cd6c649284aad3": ["Ir para a resposta que cita ", ["quote"]],
+  "50173491c220e8dd": "Ir para a resposta",
+  "a94f4f487f873c7c": "Rascunho",
+  "ce25abe2648c1184": "Citado na resposta",
+  "bd0e9ad01eb6d04c": "Citado",
+  "b84c6ad6f6f1d774": "Ir para a resposta"
 }

@@ -1,14 +1,25 @@
-import type { AssistantCitation } from "@t3tools/contracts";
+import type { AssistantCitation, MessageId, ScopedThreadRef } from "@t3tools/contracts";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import {
   findAssistantCitationSourceAnchor,
+  resolveAssistantCitationRanges,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
+import type { SentCitationRecord } from "./sentCitationsIndex";
 
+const SENT_HIGHLIGHT_NAME = "t3-assistant-citation-sent";
+const SENT_HOVER_HIGHLIGHT_NAME = "t3-assistant-citation-sent-hover";
 const DRAFT_HIGHLIGHT_NAME = "t3-assistant-citation-draft";
 const DRAFT_HOVER_HIGHLIGHT_NAME = "t3-assistant-citation-draft-hover";
-/** On each painted source only, so a draft held for long does not restyle the whole page. */
+
+const SENT_HIGHLIGHT_PRIORITY = -6;
+const SENT_HOVER_HIGHLIGHT_PRIORITY = -5;
+const DRAFT_HIGHLIGHT_PRIORITY = -4;
+const DRAFT_HOVER_HIGHLIGHT_PRIORITY = -3;
+
+/** On each painted source only, so highlights held for long do not restyle the whole page. */
 const DRAFT_HIGHLIGHT_MARKER = "data-citation-draft-highlights";
+const SENT_HIGHLIGHT_MARKER = "data-citation-sent-highlights";
 const SOURCE_SELECTOR = "[data-assistant-citation-source]";
 const HOVER_BUBBLE_SELECTOR = '[data-citation-hover-bubble="true"]';
 const HOVER_BUBBLE_DELAY_MS = 120;
@@ -20,35 +31,85 @@ export interface DraftCitationHighlightOptions {
   readonly isEditing?: () => boolean;
 }
 
-export interface DraftCitationHoverBubbleItem {
-  readonly key: string;
-  readonly citation: AssistantCitation;
-  readonly comment: string;
-  readonly onEdit: () => void;
-}
+export type CitationHoverBubbleItem =
+  | {
+      readonly kind: "draft";
+      readonly key: string;
+      readonly citation: AssistantCitation;
+      readonly comment: string;
+      readonly onEdit: () => void;
+    }
+  | {
+      readonly kind: "sent";
+      readonly key: string;
+      readonly citation: AssistantCitation;
+      readonly comment: string | null;
+      readonly replyExcerpt: string | null;
+      readonly userCreatedAt: string;
+      readonly onJumpToReply: () => void;
+    };
 
 export interface DraftCitationHoverBubbleState {
   readonly source: HTMLElement;
   readonly anchorRect: DOMRect;
-  readonly items: ReadonlyArray<DraftCitationHoverBubbleItem>;
+  readonly items: ReadonlyArray<CitationHoverBubbleItem>;
 }
 
 type BubbleListener = (state: DraftCitationHoverBubbleState | null) => void;
 
 interface DraftEntry {
+  readonly kind: "draft";
   readonly id: number;
+  readonly key: string;
   readonly citation: AssistantCitation;
   readonly options: DraftCitationHighlightOptions;
   anchor: AssistantCitationSourceAnchor | null;
 }
 
-interface MatchedDraft {
-  readonly entry: DraftEntry;
+interface SentResolvedEntry {
+  readonly kind: "sent";
+  readonly key: string;
+  readonly registration: SentRegistration;
+  readonly record: SentCitationRecord;
   readonly anchor: AssistantCitationSourceAnchor;
 }
 
+interface SentRegistration {
+  readonly id: number;
+  readonly viewport: HTMLElement;
+  threadRef: ScopedThreadRef;
+  bySource: ReadonlyMap<MessageId, ReadonlyArray<SentCitationRecord>>;
+  onJumpToReply: (record: SentCitationRecord) => void;
+  observer: MutationObserver | null;
+  resolvedBySource: Map<HTMLElement, SentResolvedEntry[]>;
+  dirtySources: Set<HTMLElement>;
+  needsFullScan: boolean;
+  needsPrune: boolean;
+}
+
+type MatchedEntry =
+  | {
+      readonly kind: "draft";
+      readonly key: string;
+      readonly entry: DraftEntry;
+      readonly anchor: AssistantCitationSourceAnchor;
+    }
+  | {
+      readonly kind: "sent";
+      readonly key: string;
+      readonly entry: SentResolvedEntry;
+      readonly anchor: AssistantCitationSourceAnchor;
+    };
+
 interface DocumentHighlightController {
   retain: (citation: AssistantCitation, options?: DraftCitationHighlightOptions) => () => void;
+  syncSent: (
+    viewport: HTMLElement,
+    threadRef: ScopedThreadRef,
+    bySource: ReadonlyMap<MessageId, ReadonlyArray<SentCitationRecord>>,
+    onJumpToReply: (record: SentCitationRecord) => void,
+  ) => void;
+  unregisterSent: (viewport: HTMLElement) => void;
   subscribeBubble: (listener: BubbleListener) => () => void;
   getBubbleState: () => DraftCitationHoverBubbleState | null;
   setBubbleHovered: (hovered: boolean) => void;
@@ -56,6 +117,22 @@ interface DocumentHighlightController {
 }
 
 const controllersByDocument = new WeakMap<Document, DocumentHighlightController>();
+
+function setNamedHighlight(
+  view: Window & typeof globalThis,
+  name: string,
+  ranges: readonly Range[],
+  priority: number,
+) {
+  if (!view.CSS?.highlights || !view.Highlight) return;
+  if (ranges.length === 0) {
+    view.CSS.highlights.delete(name);
+    return;
+  }
+  const highlight = new view.Highlight(...ranges);
+  highlight.priority = priority;
+  view.CSS.highlights.set(name, highlight);
+}
 
 function pointInRangeRects(range: Range, x: number, y: number): boolean {
   const rects = range.getClientRects();
@@ -96,13 +173,62 @@ function resolveAnchorRect(
   return new DOMRect(left, rect.top, right - left, rect.height);
 }
 
-function compareMatchedDrafts(left: MatchedDraft, right: MatchedDraft): number {
-  const leftLen = left.entry.citation.end - left.entry.citation.start;
-  const rightLen = right.entry.citation.end - right.entry.citation.start;
+function compareMatchedEntries(left: MatchedEntry, right: MatchedEntry): number {
+  if (left.kind !== right.kind) {
+    return left.kind === "draft" ? -1 : 1;
+  }
+  const leftCitation = left.kind === "draft" ? left.entry.citation : left.entry.record.citation;
+  const rightCitation = right.kind === "draft" ? right.entry.citation : right.entry.record.citation;
+  const leftLen = leftCitation.end - leftCitation.start;
+  const rightLen = rightCitation.end - rightCitation.start;
+  const spanDiff = leftLen - rightLen || leftCitation.text.length - rightCitation.text.length;
+  if (spanDiff !== 0) return spanDiff;
+  if (left.kind === "draft" && right.kind === "draft") {
+    return left.entry.id - right.entry.id;
+  }
+  if (left.kind === "sent" && right.kind === "sent") {
+    return (
+      left.entry.record.userRowIndex - right.entry.record.userRowIndex ||
+      left.entry.record.key.localeCompare(right.entry.record.key)
+    );
+  }
+  return 0;
+}
+
+function sentCitationMapsEqual(
+  left: ReadonlyMap<MessageId, ReadonlyArray<SentCitationRecord>>,
+  right: ReadonlyMap<MessageId, ReadonlyArray<SentCitationRecord>>,
+): boolean {
+  if (left === right) return true;
+  if (left.size !== right.size) return false;
+  for (const [messageId, leftRecords] of left) {
+    const rightRecords = right.get(messageId);
+    if (!rightRecords || leftRecords.length !== rightRecords.length) return false;
+    for (let index = 0; index < leftRecords.length; index += 1) {
+      const a = leftRecords[index]!;
+      const b = rightRecords[index]!;
+      if (
+        a.key !== b.key ||
+        a.userRowIndex !== b.userRowIndex ||
+        a.userRowId !== b.userRowId ||
+        a.userCreatedAt !== b.userCreatedAt ||
+        a.replyExcerpt !== b.replyExcerpt ||
+        a.citation.start !== b.citation.start ||
+        a.citation.end !== b.citation.end ||
+        a.citation.text !== b.citation.text ||
+        a.citation.comment !== b.citation.comment
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function sourceMatchesThread(source: HTMLElement, threadRef: ScopedThreadRef): boolean {
   return (
-    leftLen - rightLen ||
-    left.entry.citation.text.length - right.entry.citation.text.length ||
-    left.entry.id - right.entry.id
+    source.dataset.assistantCitationEnvironment === threadRef.environmentId &&
+    source.dataset.assistantCitationThread === threadRef.threadId
   );
 }
 
@@ -112,28 +238,44 @@ function createDraftCitationController(
 ): DocumentHighlightController {
   const document = view.document;
   const drafts = new Set<DraftEntry>();
+  const draftCitedIds = new Map<string, number>();
+  const sentRegistrations = new Map<HTMLElement, SentRegistration>();
   const bubbleListeners = new Set<BubbleListener>();
   let nextEntryId = 1;
-  let markedSources = new Set<HTMLElement>();
-  let hoveredEntries = new Set<DraftEntry>();
-  let observer: MutationObserver | null = null;
+  let nextRegistrationId = 1;
+  let markedDraftSources = new Set<HTMLElement>();
+  let markedSentSources = new Set<HTMLElement>();
+  let interactiveSources = new Set<HTMLElement>();
+  let activeEntriesBySource = new Map<HTMLElement, MatchedEntry[]>();
+  let liveSentByKey = new Map<string, SentResolvedEntry>();
+  let hoveredDraftEntries = new Set<DraftEntry>();
+  let hoveredSentKeys = new Set<string>();
+  let draftObserver: MutationObserver | null = null;
   let listenersAttached = false;
   let frame: number | null = null;
   let bubbleState: DraftCitationHoverBubbleState | null = null;
   let bubbleHovered = false;
   let openTimer: number | null = null;
-  let openEntryIds: ReadonlySet<number> | null = null;
+  let openEntryKeys: ReadonlySet<string> | null = null;
   let openSignature: string | null = null;
   let leaveTimer: number | null = null;
   let switchTimer: number | null = null;
   let switchSignature: string | null = null;
+
+  function schedulePaint() {
+    if (frame !== null) return;
+    frame = view.requestAnimationFrame(() => {
+      frame = null;
+      paint();
+    });
+  }
 
   function clearOpenTimer() {
     if (openTimer !== null) {
       view.clearTimeout(openTimer);
       openTimer = null;
     }
-    openEntryIds = null;
+    openEntryKeys = null;
     openSignature = null;
   }
 
@@ -165,39 +307,75 @@ function createDraftCitationController(
     }
   }
 
-  function syncHoverHighlight() {
-    if (!view.CSS?.highlights || !view.Highlight) return;
-    const ranges: Range[] = [];
-    for (const entry of hoveredEntries) {
-      if (entry.anchor) ranges.push(entry.anchor.range);
+  function syncHoverHighlights() {
+    const draftRanges: Range[] = [];
+    for (const entry of hoveredDraftEntries) {
+      if (entry.anchor) draftRanges.push(entry.anchor.range);
     }
-    if (ranges.length === 0) {
-      view.CSS.highlights.delete(DRAFT_HOVER_HIGHLIGHT_NAME);
-      return;
+    setNamedHighlight(
+      view,
+      DRAFT_HOVER_HIGHLIGHT_NAME,
+      draftRanges,
+      DRAFT_HOVER_HIGHLIGHT_PRIORITY,
+    );
+
+    const sentRanges: Range[] = [];
+    for (const key of hoveredSentKeys) {
+      const entry = liveSentByKey.get(key);
+      if (entry) sentRanges.push(entry.anchor.range);
     }
-    view.CSS.highlights.set(DRAFT_HOVER_HIGHLIGHT_NAME, new view.Highlight(...ranges));
+    setNamedHighlight(view, SENT_HOVER_HIGHLIGHT_NAME, sentRanges, SENT_HOVER_HIGHLIGHT_PRIORITY);
   }
 
-  function setHoveredEntries(next: ReadonlySet<DraftEntry>) {
-    let changed = next.size !== hoveredEntries.size;
-    if (!changed) {
-      for (const entry of next) {
-        if (!hoveredEntries.has(entry)) {
-          changed = true;
+  function setHoveredTargets(
+    nextDrafts: ReadonlySet<DraftEntry>,
+    nextSentKeys: ReadonlySet<string>,
+  ) {
+    let draftChanged = nextDrafts.size !== hoveredDraftEntries.size;
+    if (!draftChanged) {
+      for (const entry of nextDrafts) {
+        if (!hoveredDraftEntries.has(entry)) {
+          draftChanged = true;
           break;
         }
       }
     }
-    if (!changed) return;
-    const previous = hoveredEntries;
-    hoveredEntries = new Set(next);
-    for (const entry of previous) {
-      if (!hoveredEntries.has(entry)) entry.options.onHoverChange?.(false);
+
+    let sentChanged = nextSentKeys.size !== hoveredSentKeys.size;
+    if (!sentChanged) {
+      for (const key of nextSentKeys) {
+        if (!hoveredSentKeys.has(key)) {
+          sentChanged = true;
+          break;
+        }
+      }
     }
-    for (const entry of hoveredEntries) {
-      if (!previous.has(entry)) entry.options.onHoverChange?.(true);
+
+    if (!draftChanged && !sentChanged) return;
+
+    if (draftChanged) {
+      const previous = hoveredDraftEntries;
+      hoveredDraftEntries = new Set(nextDrafts);
+      for (const entry of previous) {
+        if (!hoveredDraftEntries.has(entry)) entry.options.onHoverChange?.(false);
+      }
+      for (const entry of hoveredDraftEntries) {
+        if (!previous.has(entry)) entry.options.onHoverChange?.(true);
+      }
     }
-    syncHoverHighlight();
+    if (sentChanged) {
+      hoveredSentKeys = new Set(nextSentKeys);
+    }
+    syncHoverHighlights();
+  }
+
+  function hasHoverOrBubble(): boolean {
+    return (
+      hoveredDraftEntries.size > 0 ||
+      hoveredSentKeys.size > 0 ||
+      bubbleState !== null ||
+      openTimer !== null
+    );
   }
 
   function clearHoverAndBubble() {
@@ -205,7 +383,7 @@ function createDraftCitationController(
     clearLeaveTimer();
     clearSwitchTimer();
     bubbleHovered = false;
-    setHoveredEntries(new Set());
+    setHoveredTargets(new Set(), new Set());
     emitBubble(null);
   }
 
@@ -220,28 +398,37 @@ function createDraftCitationController(
     const selection = view.getSelection?.();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false;
     const range = selection.getRangeAt(0);
-    for (const source of markedSources) {
+    for (const source of interactiveSources) {
       if (range.intersectsNode(source)) return true;
     }
     return false;
   }
 
-  function entryById(id: number): DraftEntry | undefined {
+  function draftByKey(key: string): DraftEntry | undefined {
     for (const entry of drafts) {
-      if (entry.id === id) return entry;
+      if (entry.key === key) return entry;
     }
     return undefined;
   }
 
   function pruneBubbleState() {
     if (!bubbleState) return;
+    if (!bubbleState.source.isConnected) {
+      emitBubble(null);
+      return;
+    }
+    const bubbleSource = bubbleState.source;
     const liveItems = bubbleState.items.filter((item) => {
-      const entry = entryById(Number(item.key));
-      return (
-        entry !== undefined &&
-        entry.anchor !== null &&
-        (entry.citation.comment?.trim().length ?? 0) > 0
-      );
+      if (item.kind === "draft") {
+        const entry = draftByKey(item.key);
+        return (
+          entry !== undefined &&
+          entry.anchor !== null &&
+          entry.anchor.source === bubbleSource &&
+          (entry.citation.comment?.trim().length ?? 0) > 0
+        );
+      }
+      return liveSentByKey.get(item.key)?.anchor.source === bubbleSource;
     });
     if (liveItems.length === 0) {
       emitBubble(null);
@@ -250,66 +437,261 @@ function createDraftCitationController(
     }
   }
 
+  function resolveSentSource(registration: SentRegistration, source: HTMLElement) {
+    const messageId = source.dataset.assistantCitationSource as MessageId | undefined;
+    if (!messageId || !sourceMatchesThread(source, registration.threadRef)) {
+      registration.resolvedBySource.delete(source);
+      return;
+    }
+    const records = registration.bySource.get(messageId);
+    if (!records || records.length === 0) {
+      registration.resolvedBySource.delete(source);
+      return;
+    }
+    const ranges = resolveAssistantCitationRanges(
+      source,
+      records.map((record) => record.citation),
+    );
+    const resolved: SentResolvedEntry[] = [];
+    for (let index = 0; index < records.length; index += 1) {
+      const range = ranges[index];
+      const record = records[index]!;
+      if (!range) continue;
+      resolved.push({
+        kind: "sent",
+        key: `sent:${registration.id}:${record.key}`,
+        registration,
+        record,
+        anchor: { source, range, viewport: registration.viewport },
+      });
+    }
+    if (resolved.length > 0) {
+      registration.resolvedBySource.set(source, resolved);
+    } else {
+      registration.resolvedBySource.delete(source);
+    }
+  }
+
+  function refreshSentRegistration(registration: SentRegistration) {
+    if (registration.bySource.size === 0 || !registration.viewport.isConnected) {
+      registration.resolvedBySource.clear();
+      registration.dirtySources.clear();
+      registration.needsFullScan = false;
+      registration.needsPrune = false;
+      return;
+    }
+
+    if (registration.needsFullScan) {
+      registration.needsFullScan = false;
+      registration.needsPrune = false;
+      registration.dirtySources.clear();
+      registration.resolvedBySource.clear();
+      const sources = registration.viewport.querySelectorAll<HTMLElement>(SOURCE_SELECTOR);
+      for (const source of sources) {
+        const messageId = source.dataset.assistantCitationSource as MessageId | undefined;
+        if (!messageId || !registration.bySource.has(messageId)) continue;
+        resolveSentSource(registration, source);
+      }
+      return;
+    }
+
+    if (registration.needsPrune) {
+      registration.needsPrune = false;
+      for (const source of registration.resolvedBySource.keys()) {
+        if (!source.isConnected || !registration.viewport.contains(source)) {
+          registration.resolvedBySource.delete(source);
+        }
+      }
+    }
+
+    if (registration.dirtySources.size > 0) {
+      const dirty = [...registration.dirtySources];
+      registration.dirtySources.clear();
+      for (const source of dirty) {
+        if (!source.isConnected || !registration.viewport.contains(source)) {
+          registration.resolvedBySource.delete(source);
+          continue;
+        }
+        resolveSentSource(registration, source);
+      }
+    }
+  }
+
   function paint() {
-    frame = null;
-    const anchors: AssistantCitationSourceAnchor[] = [];
+    if (frame !== null) {
+      view.cancelAnimationFrame(frame);
+      frame = null;
+    }
+
+    const draftAnchors: AssistantCitationSourceAnchor[] = [];
+    const nextActiveBySource = new Map<HTMLElement, MatchedEntry[]>();
+    const addActive = (source: HTMLElement, match: MatchedEntry) => {
+      let list = nextActiveBySource.get(source);
+      if (!list) {
+        list = [];
+        nextActiveBySource.set(source, list);
+      }
+      list.push(match);
+    };
+
     for (const entry of drafts) {
       const anchor = findAssistantCitationSourceAnchor(document, entry.citation);
       entry.anchor = anchor;
-      if (anchor) anchors.push(anchor);
-    }
-    const sources = new Set(anchors.map((anchor) => anchor.source));
-    for (const source of markedSources) {
-      if (!sources.has(source)) source.removeAttribute(DRAFT_HIGHLIGHT_MARKER);
-    }
-    for (const source of sources) source.setAttribute(DRAFT_HIGHLIGHT_MARKER, "");
-    markedSources = sources;
-    if (view.CSS?.highlights && view.Highlight) {
-      if (anchors.length === 0) {
-        view.CSS.highlights.delete(DRAFT_HIGHLIGHT_NAME);
-      } else {
-        view.CSS.highlights.set(
-          DRAFT_HIGHLIGHT_NAME,
-          new view.Highlight(...anchors.map((anchor) => anchor.range)),
-        );
+      if (anchor) {
+        draftAnchors.push(anchor);
+        addActive(anchor.source, { kind: "draft", key: entry.key, entry, anchor });
       }
     }
-    if (hoveredEntries.size > 0) {
-      const stillAnchored = new Set([...hoveredEntries].filter((entry) => entry.anchor !== null));
-      if (stillAnchored.size !== hoveredEntries.size) {
-        setHoveredEntries(stillAnchored);
-        if (stillAnchored.size === 0) clearOpenTimer();
+
+    const nextDraftSources = new Set(draftAnchors.map((anchor) => anchor.source));
+    for (const source of markedDraftSources) {
+      if (!nextDraftSources.has(source)) source.removeAttribute(DRAFT_HIGHLIGHT_MARKER);
+    }
+    for (const source of nextDraftSources) source.setAttribute(DRAFT_HIGHLIGHT_MARKER, "");
+    markedDraftSources = nextDraftSources;
+
+    setNamedHighlight(
+      view,
+      DRAFT_HIGHLIGHT_NAME,
+      draftAnchors.map((anchor) => anchor.range),
+      DRAFT_HIGHLIGHT_PRIORITY,
+    );
+
+    const sentRanges: Range[] = [];
+    const nextSentSources = new Set<HTMLElement>();
+    const nextLiveSentByKey = new Map<string, SentResolvedEntry>();
+    for (const registration of sentRegistrations.values()) {
+      refreshSentRegistration(registration);
+      for (const [source, entries] of registration.resolvedBySource) {
+        if (entries.length === 0) continue;
+        nextSentSources.add(source);
+        for (const entry of entries) {
+          sentRanges.push(entry.anchor.range);
+          nextLiveSentByKey.set(entry.key, entry);
+          addActive(source, { kind: "sent", key: entry.key, entry, anchor: entry.anchor });
+        }
+      }
+    }
+
+    for (const source of markedSentSources) {
+      if (!nextSentSources.has(source)) source.removeAttribute(SENT_HIGHLIGHT_MARKER);
+    }
+    for (const source of nextSentSources) source.setAttribute(SENT_HIGHLIGHT_MARKER, "");
+    markedSentSources = nextSentSources;
+    liveSentByKey = nextLiveSentByKey;
+    activeEntriesBySource = nextActiveBySource;
+
+    const nextInteractive = new Set<HTMLElement>(nextDraftSources);
+    for (const source of nextSentSources) nextInteractive.add(source);
+    interactiveSources = nextInteractive;
+
+    setNamedHighlight(view, SENT_HIGHLIGHT_NAME, sentRanges, SENT_HIGHLIGHT_PRIORITY);
+
+    if (hoveredDraftEntries.size > 0 || hoveredSentKeys.size > 0) {
+      const stillDrafts = new Set(
+        [...hoveredDraftEntries].filter((entry) => entry.anchor !== null),
+      );
+      const stillSent = new Set([...hoveredSentKeys].filter((key) => liveSentByKey.has(key)));
+      if (
+        stillDrafts.size !== hoveredDraftEntries.size ||
+        stillSent.size !== hoveredSentKeys.size
+      ) {
+        setHoveredTargets(stillDrafts, stillSent);
+        if (stillDrafts.size === 0 && stillSent.size === 0) clearOpenTimer();
       } else {
-        syncHoverHighlight();
+        syncHoverHighlights();
       }
     }
     pruneBubbleState();
   }
 
-  const isCited = (source: Element | null | undefined, cited: ReadonlySet<string>) =>
-    source != null && cited.has(source.getAttribute("data-assistant-citation-source") ?? "");
+  const isDraftCited = (source: Element | null | undefined) =>
+    source != null &&
+    draftCitedIds.has(source.getAttribute("data-assistant-citation-source") ?? "");
 
   // Virtualized rows mount and unmount, and re-renders replace the text nodes a range points into.
-  function onMutations(records: MutationRecord[]) {
-    if (frame !== null) return;
-    const cited = new Set([...drafts].map(({ citation }) => citation.messageId as string));
+  function onDraftMutations(records: MutationRecord[]) {
+    if (frame !== null || draftCitedIds.size === 0) return;
     const relevant = records.some(
       (record) =>
-        isCited(
+        isDraftCited(
           (isElementOfAnyWindow(record.target)
             ? record.target
             : record.target.parentElement
           )?.closest(SOURCE_SELECTOR),
-          cited,
         ) ||
         [...record.addedNodes, ...record.removedNodes].some(
           (node) =>
             isElementOfAnyWindow(node) &&
-            (isCited(node.closest(SOURCE_SELECTOR), cited) ||
-              [...node.querySelectorAll(SOURCE_SELECTOR)].some((source) => isCited(source, cited))),
+            (isDraftCited(node.closest(SOURCE_SELECTOR)) ||
+              [...node.querySelectorAll(SOURCE_SELECTOR)].some((source) => isDraftCited(source))),
         ),
     );
-    if (relevant) frame = view.requestAnimationFrame(paint);
+    if (relevant) schedulePaint();
+  }
+
+  function onSentMutations(registration: SentRegistration, records: MutationRecord[]) {
+    if (registration.bySource.size === 0) return;
+    let relevant = false;
+    const markIfCited = (element: Element | null | undefined) => {
+      if (!element || !isElementOfAnyWindow(element)) return;
+      const source = element as HTMLElement;
+      const messageId = source.dataset.assistantCitationSource as MessageId | undefined;
+      if (messageId && registration.bySource.has(messageId)) {
+        registration.dirtySources.add(source);
+        relevant = true;
+      }
+    };
+
+    let sawExternalRemoval = false;
+    for (const record of records) {
+      if (record.type === "attributes") {
+        if (isElementOfAnyWindow(record.target)) {
+          const source = record.target as HTMLElement;
+          if (registration.resolvedBySource.has(source)) {
+            registration.dirtySources.add(source);
+            relevant = true;
+          } else {
+            markIfCited(source);
+          }
+        }
+        continue;
+      }
+
+      const targetElement = isElementOfAnyWindow(record.target)
+        ? record.target
+        : record.target.parentElement;
+      const enclosing = targetElement?.closest<HTMLElement>(SOURCE_SELECTOR);
+      if (enclosing) {
+        markIfCited(enclosing);
+      }
+
+      for (const node of record.addedNodes) {
+        if (!isElementOfAnyWindow(node)) continue;
+        if (node.matches(SOURCE_SELECTOR)) {
+          markIfCited(node);
+        } else if (!enclosing) {
+          const nested = node.querySelectorAll<HTMLElement>(SOURCE_SELECTOR);
+          for (const source of nested) markIfCited(source);
+        }
+      }
+
+      if (!enclosing && record.removedNodes.length > 0) {
+        sawExternalRemoval = true;
+      }
+    }
+
+    if (sawExternalRemoval && !registration.needsPrune && registration.resolvedBySource.size > 0) {
+      for (const source of registration.resolvedBySource.keys()) {
+        if (!source.isConnected || !registration.viewport.contains(source)) {
+          registration.needsPrune = true;
+          relevant = true;
+          break;
+        }
+      }
+    }
+
+    if (relevant) schedulePaint();
   }
 
   function scheduleLeave() {
@@ -317,7 +699,7 @@ function createDraftCitationController(
     clearSwitchTimer();
     if (bubbleState === null) {
       clearLeaveTimer();
-      setHoveredEntries(new Set());
+      setHoveredTargets(new Set(), new Set());
       return;
     }
     if (bubbleHovered || leaveTimer !== null) return;
@@ -329,43 +711,86 @@ function createDraftCitationController(
     }, HOVER_LEAVE_GRACE_MS);
   }
 
-  function buildBubbleItem(
-    entry: DraftEntry,
-    anchor: AssistantCitationSourceAnchor,
-  ): DraftCitationHoverBubbleItem {
+  function buildBubbleItem(match: MatchedEntry): CitationHoverBubbleItem {
+    if (match.kind === "draft") {
+      const { entry, anchor } = match;
+      return {
+        kind: "draft",
+        key: entry.key,
+        citation: entry.citation,
+        comment: entry.citation.comment!.trim(),
+        onEdit: () => {
+          clearHoverAndBubble();
+          // Fresh anchor avoids stale unavailableSourceAnchor identity or a Range mutated by a prior observer.
+          const freshAnchor = findAssistantCitationSourceAnchor(document, entry.citation) ?? {
+            ...anchor,
+            range: anchor.range.cloneRange(),
+          };
+          entry.options.onEdit?.(freshAnchor);
+        },
+      };
+    }
+
+    const { record, registration } = match.entry;
+    const trimmedComment = record.citation.comment?.trim() ?? "";
     return {
-      key: `${entry.id}`,
-      citation: entry.citation,
-      comment: entry.citation.comment!.trim(),
-      onEdit: () => {
+      kind: "sent",
+      key: match.key,
+      citation: record.citation,
+      comment: trimmedComment.length > 0 ? trimmedComment : null,
+      replyExcerpt: record.replyExcerpt,
+      userCreatedAt: record.userCreatedAt,
+      onJumpToReply: () => {
         clearHoverAndBubble();
-        // Fresh anchor avoids stale unavailableSourceAnchor identity or a Range mutated by a prior observer.
-        const freshAnchor = findAssistantCitationSourceAnchor(document, entry.citation) ?? {
-          ...anchor,
-          range: anchor.range.cloneRange(),
-        };
-        entry.options.onEdit?.(freshAnchor);
+        registration.onJumpToReply(record);
       },
     };
   }
 
   function buildBubbleState(
-    commented: readonly MatchedDraft[],
+    matches: readonly MatchedEntry[],
     clientX: number,
     clientY: number,
   ): DraftCitationHoverBubbleState {
-    const primary = commented[0]!;
+    const primary = matches[0]!;
     return {
       source: primary.anchor.source,
       anchorRect: resolveAnchorRect(primary.anchor, clientX, clientY),
-      items: commented.map(({ entry, anchor }) => buildBubbleItem(entry, anchor)),
+      items: matches.map((match) => buildBubbleItem(match)),
     };
   }
 
+  function filterLiveBubbleMatches(matches: readonly MatchedEntry[]): MatchedEntry[] {
+    const live: MatchedEntry[] = [];
+    for (const match of matches) {
+      if (match.kind === "draft") {
+        if (
+          drafts.has(match.entry) &&
+          hoveredDraftEntries.has(match.entry) &&
+          match.entry.anchor !== null &&
+          (match.entry.citation.comment?.trim().length ?? 0) > 0
+        ) {
+          live.push({
+            kind: "draft",
+            key: match.key,
+            entry: match.entry,
+            anchor: match.entry.anchor,
+          });
+        }
+      } else {
+        const current = liveSentByKey.get(match.key);
+        if (current && hoveredSentKeys.has(match.key)) {
+          live.push({ kind: "sent", key: match.key, entry: current, anchor: current.anchor });
+        }
+      }
+    }
+    return live;
+  }
+
   function onPointerMove(event: PointerEvent) {
-    if (drafts.size === 0 || markedSources.size === 0) return;
+    if (interactiveSources.size === 0) return;
     if (anyDraftEditing()) {
-      if (hoveredEntries.size > 0 || bubbleState !== null || openTimer !== null) {
+      if (hasHoverOrBubble()) {
         clearHoverAndBubble();
       }
       return;
@@ -377,45 +802,60 @@ function createDraftCitationController(
       return;
     }
     if (event.buttons !== 0 || hasActiveSelection()) {
-      if (hoveredEntries.size > 0 || bubbleState !== null || openTimer !== null) {
+      if (hasHoverOrBubble()) {
         clearHoverAndBubble();
       }
       return;
     }
     const source = target?.closest<HTMLElement>(SOURCE_SELECTOR) ?? null;
-    if (!source || !markedSources.has(source)) {
+    if (!source || !interactiveSources.has(source)) {
       scheduleLeave();
       return;
     }
-    const matches: MatchedDraft[] = [];
-    for (const entry of drafts) {
-      if (entry.anchor?.source !== source) continue;
-      if (pointInRangeRects(entry.anchor.range, event.clientX, event.clientY)) {
-        matches.push({ entry, anchor: entry.anchor });
+    const candidates = activeEntriesBySource.get(source);
+    if (!candidates || candidates.length === 0) {
+      scheduleLeave();
+      return;
+    }
+    const matches: MatchedEntry[] = [];
+    for (const candidate of candidates) {
+      if (pointInRangeRects(candidate.anchor.range, event.clientX, event.clientY)) {
+        matches.push(candidate);
       }
     }
     if (matches.length === 0) {
       scheduleLeave();
       return;
     }
-    matches.sort(compareMatchedDrafts);
+    matches.sort(compareMatchedEntries);
     clearLeaveTimer();
-    setHoveredEntries(new Set(matches.map((match) => match.entry)));
 
-    const commented = matches.filter(
-      (match) => (match.entry.citation.comment?.trim().length ?? 0) > 0,
+    const nextDrafts = new Set<DraftEntry>();
+    const nextSentKeys = new Set<string>();
+    for (const match of matches) {
+      if (match.kind === "draft") nextDrafts.add(match.entry);
+      else nextSentKeys.add(match.key);
+    }
+    setHoveredTargets(nextDrafts, nextSentKeys);
+
+    const bubbleMatches = matches.filter(
+      (match) => match.kind === "sent" || (match.entry.citation.comment?.trim().length ?? 0) > 0,
     );
-    const signature = commented.map((match) => match.entry.id).join(",");
+    const signature = bubbleMatches.map((match) => match.key).join(",");
 
     if (bubbleState !== null) {
       clearOpenTimer();
       const currentSignature = bubbleState.items.map((item) => item.key).join(",");
-      if (commented.length > 0 && currentSignature === signature && bubbleState.source === source) {
+      if (
+        bubbleMatches.length > 0 &&
+        currentSignature === signature &&
+        bubbleState.source === source
+      ) {
         clearSwitchTimer();
         return;
       }
       // Grace window lets the cursor cross another line of an enclosing citation on the way to the bubble.
-      const pendingKey = commented.length === 0 ? "" : signature;
+      const pendingKey = bubbleMatches.length === 0 ? "" : signature;
       if (switchSignature === pendingKey) return;
       clearSwitchTimer();
       switchSignature = pendingKey;
@@ -425,66 +865,52 @@ function createDraftCitationController(
         switchTimer = null;
         switchSignature = null;
         if (bubbleHovered || anyDraftEditing() || hasActiveSelection()) return;
-        const liveCommented = commented.flatMap((match) =>
-          drafts.has(match.entry) &&
-          hoveredEntries.has(match.entry) &&
-          match.entry.anchor !== null &&
-          (match.entry.citation.comment?.trim().length ?? 0) > 0
-            ? [{ entry: match.entry, anchor: match.entry.anchor }]
-            : [],
-        );
-        if (liveCommented.length === 0) {
+        const liveMatches = filterLiveBubbleMatches(bubbleMatches);
+        if (liveMatches.length === 0) {
           emitBubble(null);
         } else {
-          emitBubble(buildBubbleState(liveCommented, pointerX, pointerY));
+          emitBubble(buildBubbleState(liveMatches, pointerX, pointerY));
         }
       }, HOVER_LEAVE_GRACE_MS);
       return;
     }
 
-    if (commented.length === 0) {
+    if (bubbleMatches.length === 0) {
       clearOpenTimer();
       return;
     }
     if (openSignature === signature) return;
     clearOpenTimer();
     openSignature = signature;
-    openEntryIds = new Set(commented.map((match) => match.entry.id));
+    openEntryKeys = new Set(bubbleMatches.map((match) => match.key));
     const pointerX = event.clientX;
     const pointerY = event.clientY;
     openTimer = view.setTimeout(() => {
       openTimer = null;
       openSignature = null;
-      openEntryIds = null;
+      openEntryKeys = null;
       if (anyDraftEditing() || hasActiveSelection()) return;
-      const liveCommented = commented.flatMap((match) =>
-        drafts.has(match.entry) &&
-        hoveredEntries.has(match.entry) &&
-        match.entry.anchor !== null &&
-        (match.entry.citation.comment?.trim().length ?? 0) > 0
-          ? [{ entry: match.entry, anchor: match.entry.anchor }]
-          : [],
-      );
-      if (liveCommented.length > 0) {
-        emitBubble(buildBubbleState(liveCommented, pointerX, pointerY));
+      const liveMatches = filterLiveBubbleMatches(bubbleMatches);
+      if (liveMatches.length > 0) {
+        emitBubble(buildBubbleState(liveMatches, pointerX, pointerY));
       }
     }, HOVER_BUBBLE_DELAY_MS);
   }
 
   function onPointerDown(event: PointerEvent) {
-    if (hoveredEntries.size === 0 && bubbleState === null && openTimer === null) return;
+    if (!hasHoverOrBubble()) return;
     const target = isElementOfAnyWindow(event.target) ? event.target : null;
     if (target?.closest(HOVER_BUBBLE_SELECTOR)) return;
     clearHoverAndBubble();
   }
 
   function onScroll(event: Event) {
-    if (hoveredEntries.size === 0 && bubbleState === null && openTimer === null) return;
+    if (!hasHoverOrBubble()) return;
     const target = event.target;
     if (isElementOfAnyWindow(target)) {
       if (target.closest(HOVER_BUBBLE_SELECTOR)) return;
       let affectsSource = false;
-      for (const source of markedSources) {
+      for (const source of interactiveSources) {
         if (target.contains(source) || source.contains(target)) {
           affectsSource = true;
           break;
@@ -502,12 +928,12 @@ function createDraftCitationController(
   }
 
   function onDocumentLeave() {
-    if (hoveredEntries.size === 0 && bubbleState === null && openTimer === null) return;
+    if (!hasHoverOrBubble()) return;
     scheduleLeave();
   }
 
   function onWindowBlur() {
-    if (hoveredEntries.size === 0 && bubbleState === null && openTimer === null) return;
+    if (!hasHoverOrBubble()) return;
     clearHoverAndBubble();
   }
 
@@ -522,54 +948,133 @@ function createDraftCitationController(
     view.addEventListener("blur", onWindowBlur);
   }
 
-  function detachListeners() {
-    if (!listenersAttached) return;
-    listenersAttached = false;
-    document.removeEventListener("pointermove", onPointerMove);
-    document.removeEventListener("pointerdown", onPointerDown, { capture: true });
-    document.removeEventListener("scroll", onScroll, { capture: true });
-    document.removeEventListener("keydown", onKeyDown);
-    document.documentElement?.removeEventListener("pointerleave", onDocumentLeave);
-    view.removeEventListener("blur", onWindowBlur);
+  function detachListenersIfIdle() {
+    if (drafts.size > 0 || sentRegistrations.size > 0) return;
+    clearHoverAndBubble();
+    if (listenersAttached) {
+      listenersAttached = false;
+      document.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("pointerdown", onPointerDown, { capture: true });
+      document.removeEventListener("scroll", onScroll, { capture: true });
+      document.removeEventListener("keydown", onKeyDown);
+      document.documentElement?.removeEventListener("pointerleave", onDocumentLeave);
+      view.removeEventListener("blur", onWindowBlur);
+    }
+    if (frame !== null) {
+      view.cancelAnimationFrame(frame);
+      frame = null;
+    }
   }
 
   return {
     retain(citation, options = {}) {
+      const id = nextEntryId++;
       const entry: DraftEntry = {
-        id: nextEntryId++,
+        kind: "draft",
+        id,
+        key: `draft:${id}`,
         citation,
         options,
         anchor: null,
       };
       drafts.add(entry);
-      if (!observer) {
-        observer = new view.MutationObserver(onMutations);
-        observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+      const messageId = citation.messageId as string;
+      draftCitedIds.set(messageId, (draftCitedIds.get(messageId) ?? 0) + 1);
+      if (!draftObserver) {
+        draftObserver = new view.MutationObserver(onDraftMutations);
+        draftObserver.observe(document.body, {
+          childList: true,
+          characterData: true,
+          subtree: true,
+        });
       }
       attachListeners();
       paint();
       return () => {
-        const wasHovered = hoveredEntries.has(entry);
+        const wasHovered = hoveredDraftEntries.has(entry);
         drafts.delete(entry);
-        if (openEntryIds?.has(entry.id)) {
+        const remaining = (draftCitedIds.get(messageId) ?? 1) - 1;
+        if (remaining <= 0) draftCitedIds.delete(messageId);
+        else draftCitedIds.set(messageId, remaining);
+
+        if (openEntryKeys?.has(entry.key)) {
           clearOpenTimer();
         }
         if (wasHovered) {
-          const nextHovered = new Set(hoveredEntries);
-          nextHovered.delete(entry);
-          setHoveredEntries(nextHovered);
+          const nextDrafts = new Set(hoveredDraftEntries);
+          nextDrafts.delete(entry);
+          setHoveredTargets(nextDrafts, hoveredSentKeys);
         }
         pruneBubbleState();
         if (drafts.size === 0) {
-          clearHoverAndBubble();
-          detachListeners();
-          observer?.disconnect();
-          observer = null;
-          if (frame !== null) view.cancelAnimationFrame(frame);
-          frame = null;
+          draftObserver?.disconnect();
+          draftObserver = null;
         }
+        detachListenersIfIdle();
         paint();
       };
+    },
+    syncSent(viewport, threadRef, bySource, onJumpToReply) {
+      const existing = sentRegistrations.get(viewport);
+      if (existing) {
+        existing.onJumpToReply = onJumpToReply;
+        const sameThread =
+          existing.threadRef.environmentId === threadRef.environmentId &&
+          existing.threadRef.threadId === threadRef.threadId;
+        if (sameThread && sentCitationMapsEqual(existing.bySource, bySource)) {
+          return;
+        }
+        existing.threadRef = threadRef;
+        existing.bySource = bySource;
+        existing.needsFullScan = true;
+        paint();
+        return;
+      }
+
+      const registration: SentRegistration = {
+        id: nextRegistrationId++,
+        viewport,
+        threadRef,
+        bySource,
+        onJumpToReply,
+        observer: null,
+        resolvedBySource: new Map(),
+        dirtySources: new Set(),
+        needsFullScan: true,
+        needsPrune: false,
+      };
+      registration.observer = new view.MutationObserver((records) =>
+        onSentMutations(registration, records),
+      );
+      registration.observer.observe(viewport, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+        attributeFilter: ["data-assistant-citation-source"],
+      });
+      sentRegistrations.set(viewport, registration);
+      attachListeners();
+      paint();
+    },
+    unregisterSent(viewport) {
+      const existing = sentRegistrations.get(viewport);
+      if (!existing) return;
+      existing.observer?.disconnect();
+      existing.observer = null;
+      existing.resolvedBySource.clear();
+      existing.dirtySources.clear();
+      sentRegistrations.delete(viewport);
+
+      const prefix = `sent:${existing.id}:`;
+      if (openEntryKeys && [...openEntryKeys].some((key) => key.startsWith(prefix))) {
+        clearOpenTimer();
+      }
+      if ([...hoveredSentKeys].some((key) => key.startsWith(prefix))) {
+        const nextSent = new Set([...hoveredSentKeys].filter((key) => !key.startsWith(prefix)));
+        setHoveredTargets(hoveredDraftEntries, nextSent);
+      }
+      detachListenersIfIdle();
+      paint();
     },
     subscribeBubble(listener) {
       bubbleListeners.add(listener);
@@ -586,11 +1091,19 @@ function createDraftCitationController(
         clearLeaveTimer();
         clearSwitchTimer();
         if (bubbleState) {
-          const bubbleEntries = bubbleState.items.flatMap((item) => {
-            const entry = entryById(Number(item.key));
-            return entry ? [entry] : [];
-          });
-          if (bubbleEntries.length > 0) setHoveredEntries(new Set(bubbleEntries));
+          const nextDrafts = new Set<DraftEntry>();
+          const nextSent = new Set<string>();
+          for (const item of bubbleState.items) {
+            if (item.kind === "draft") {
+              const entry = draftByKey(item.key);
+              if (entry) nextDrafts.add(entry);
+            } else if (liveSentByKey.has(item.key)) {
+              nextSent.add(item.key);
+            }
+          }
+          if (nextDrafts.size > 0 || nextSent.size > 0) {
+            setHoveredTargets(nextDrafts, nextSent);
+          }
         }
       } else {
         scheduleLeave();
@@ -622,6 +1135,21 @@ export function retainDraftCitationHighlight(
   const controller = getOrCreateController(document);
   if (!controller) return () => {};
   return controller.retain(citation, options);
+}
+
+/** Syncs sent-citation underlines and hover previews for one mounted timeline viewport. */
+export function syncSentCitationHighlights(
+  viewport: HTMLElement,
+  threadRef: ScopedThreadRef,
+  bySource: ReadonlyMap<MessageId, ReadonlyArray<SentCitationRecord>>,
+  onJumpToReply: (record: SentCitationRecord) => void,
+): void {
+  const controller = getOrCreateController(viewport.ownerDocument);
+  controller?.syncSent(viewport, threadRef, bySource, onJumpToReply);
+}
+
+export function unregisterSentCitationHighlights(viewport: HTMLElement): void {
+  controllersByDocument.get(viewport.ownerDocument)?.unregisterSent(viewport);
 }
 
 export function subscribeDraftCitationHoverBubble(

@@ -23623,5 +23623,11 @@
   "32ad6b9868508897": "Comment",
   "8a025e38cd64c5ea": "Det gick inte att öppna panelfönstret",
   "e1869796bcbb47b1": "Flytta tillbaka panelen till huvudfönstret",
-  "f240b226d5a90ff6": "Öppna panelen i ett nytt fönster"
+  "f240b226d5a90ff6": "Öppna panelen i ett nytt fönster",
+  "96cd6c649284aad3": ["Gå till svar som citerar ", ["quote"]],
+  "50173491c220e8dd": "Gå till svar",
+  "a94f4f487f873c7c": "Utkast",
+  "ce25abe2648c1184": "Citerat i svar",
+  "bd0e9ad01eb6d04c": "Citerat",
+  "b84c6ad6f6f1d774": "Gå till svar"
 }
