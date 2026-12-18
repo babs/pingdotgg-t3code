@@ -207,12 +207,11 @@ function rawTextOffset(text: string, normalizedOffset: number): number {
   return text.length;
 }
 
-export function resolveAssistantCitationRange(
+function resolveRangeFromStream(
   root: HTMLElement,
+  stream: { readonly text: string; readonly chunks: ReadonlyArray<TextChunk> },
   selector: AssistantTextSelector,
 ): Range | null {
-  if (excludedAncestor(root) !== null) return null;
-  const stream = readAssistantText(root);
   const match = findAssistantCitationText(stream.text, selector);
   if (match === null) return null;
 
@@ -229,4 +228,23 @@ export function resolveAssistantCitationRange(
   if (isText(last.node)) range.setEnd(last.node, Math.min(last.node.length, end - last.start));
   else range.setEndAfter(last.node);
   return isUsableRange(root, range) ? range : null;
+}
+
+export function resolveAssistantCitationRange(
+  root: HTMLElement,
+  selector: AssistantTextSelector,
+): Range | null {
+  if (excludedAncestor(root) !== null) return null;
+  return resolveRangeFromStream(root, readAssistantText(root), selector);
+}
+
+/** Resolves many selectors against one mounted source with a single DOM text walk. */
+export function resolveAssistantCitationRanges(
+  root: HTMLElement,
+  selectors: ReadonlyArray<AssistantTextSelector>,
+): Array<Range | null> {
+  if (selectors.length === 0) return [];
+  if (excludedAncestor(root) !== null) return selectors.map(() => null);
+  const stream = readAssistantText(root);
+  return selectors.map((selector) => resolveRangeFromStream(root, stream, selector));
 }
