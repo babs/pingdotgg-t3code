@@ -11,7 +11,7 @@ const DRAFT_HOVER_HIGHLIGHT_NAME = "t3-assistant-citation-draft-hover";
 const DRAFT_HIGHLIGHT_MARKER = "data-citation-draft-highlights";
 const SOURCE_SELECTOR = "[data-assistant-citation-source]";
 const HOVER_BUBBLE_SELECTOR = '[data-citation-hover-bubble="true"]';
-const HOVER_BUBBLE_DELAY_MS = 250;
+const HOVER_BUBBLE_DELAY_MS = 120;
 const HOVER_LEAVE_GRACE_MS = 160;
 
 export interface DraftCitationHighlightOptions {
