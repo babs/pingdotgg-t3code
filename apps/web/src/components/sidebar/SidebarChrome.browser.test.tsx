@@ -36,6 +36,10 @@ describe("SidebarChromeHeader view controls", () => {
 
     await expect.element(fancyButton).toHaveTextContent("F");
     await expect.element(boringButton).toHaveTextContent("B");
+    await userEvent.hover(fancyButton);
+    await expect.element(page.getByText("Fancy", { exact: true })).toBeVisible();
+    await userEvent.hover(boringButton);
+    await expect.element(page.getByText("Boring", { exact: true })).toBeVisible();
     await expect.element(fancyButton).toHaveAttribute("aria-pressed", "true");
     await expect.element(boringButton).toHaveAttribute("aria-pressed", "false");
 

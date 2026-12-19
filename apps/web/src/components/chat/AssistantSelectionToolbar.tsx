@@ -161,7 +161,7 @@ export function AssistantSelectionToolbar({
     const endGesture = () => {
       doubleClick = false;
     };
-    const armDoubleClick = (event: MouseEvent) => {
+    const armDoubleClick = (event: globalThis.MouseEvent) => {
       const target = event.target;
       doubleClick =
         event.button === 0 &&

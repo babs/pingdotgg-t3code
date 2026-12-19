@@ -38718,15 +38718,28 @@
   "c4664e872a13bbbb": "按环境筛选会话",
   "e5a921a1d9c45db5": "环境",
   "e02e5045b3bc6c00": "Citation comments",
-  "80d2002c5e79da6b": ["Edit comment for ", ["quote"]],
+  "80d2002c5e79da6b": [
+    "Edit comment for ",
+    [
+      "quote"
+    ]
+  ],
   "32ad6b9868508897": "Comment",
   "8a025e38cd64c5ea": "无法打开面板窗口",
   "e1869796bcbb47b1": "将面板移回主窗口",
   "f240b226d5a90ff6": "在新窗口中打开面板",
-  "96cd6c649284aad3": ["跳转到引用 ", ["quote"], " 的回复"],
+  "96cd6c649284aad3": [
+    "跳转到引用 ",
+    [
+      "quote"
+    ],
+    " 的回复"
+  ],
   "50173491c220e8dd": "跳转到回复",
   "a94f4f487f873c7c": "草稿",
   "ce25abe2648c1184": "已在回复中引用",
   "bd0e9ad01eb6d04c": "已引用",
-  "b84c6ad6f6f1d774": "跳转到回复"
+  "b84c6ad6f6f1d774": "跳转到回复",
+  "076c79d9c951a35b": "Fancy",
+  "bfd42839497b02f2": "Boring"
 }

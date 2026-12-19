@@ -42360,15 +42360,27 @@
   "c4664e872a13bbbb": "Filtrera trådar efter miljö",
   "e5a921a1d9c45db5": "Miljö",
   "e02e5045b3bc6c00": "Citation comments",
-  "80d2002c5e79da6b": ["Edit comment for ", ["quote"]],
+  "80d2002c5e79da6b": [
+    "Edit comment for ",
+    [
+      "quote"
+    ]
+  ],
   "32ad6b9868508897": "Comment",
   "8a025e38cd64c5ea": "Det gick inte att öppna panelfönstret",
   "e1869796bcbb47b1": "Flytta tillbaka panelen till huvudfönstret",
   "f240b226d5a90ff6": "Öppna panelen i ett nytt fönster",
-  "96cd6c649284aad3": ["Gå till svar som citerar ", ["quote"]],
+  "96cd6c649284aad3": [
+    "Gå till svar som citerar ",
+    [
+      "quote"
+    ]
+  ],
   "50173491c220e8dd": "Gå till svar",
   "a94f4f487f873c7c": "Utkast",
   "ce25abe2648c1184": "Citerat i svar",
   "bd0e9ad01eb6d04c": "Citerat",
-  "b84c6ad6f6f1d774": "Gå till svar"
+  "b84c6ad6f6f1d774": "Gå till svar",
+  "076c79d9c951a35b": "Fancy",
+  "bfd42839497b02f2": "Boring"
 }

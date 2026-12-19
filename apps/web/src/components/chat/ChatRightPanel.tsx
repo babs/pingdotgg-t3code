@@ -84,7 +84,6 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
         mode="inline"
         maximized={maximized}
         inlineSize={inlineSize}
-        layoutControls={layoutControls}
         previewSessions={previewState.sessions}
         desktopByTabId={previewState.desktopByTabId}
         previewRuntimeTabId={resolvePreviewRuntimeTabId}
