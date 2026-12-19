@@ -610,7 +610,7 @@ describe("sidebar render isolation", () => {
     expect(unaffectedRowRenders() - beforeSwitch, "unaffected row renders").toBe(0);
 
     const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
-    await userEvent.click(screen.getByText("Thread 3", { exact: true }), { modifiers: [modifier] });
+    await userEvent.click(row(3), { modifiers: [modifier], position: { x: 4, y: 12 } });
     expect(useThreadSelectionStore.getState().selectedThreadKeys).toEqual(
       new Set([keys[1], keys[3]]),
     );

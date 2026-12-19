@@ -1386,10 +1386,12 @@ export default function ChatView(props: ChatViewProps) {
   };
   const shouldUsePlanSidebarSheet =
     prefersPlanSidebarSheet && rightPanelState.maximized !== true && !panelDetached;
-  const activeRightPanelSurface = rightPanelState.isOpen
-    ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
-      null)
-    : null;
+  const activeRightPanelSurface =
+    rightPanelState.isOpen || panelDetached
+      ? (rightPanelState.surfaces.find(
+          (surface) => surface.id === rightPanelState.activeSurfaceId,
+        ) ?? null)
+      : null;
   const diffOpen = activeRightPanelSurface?.kind === "diff";
   const activePreviewMiniPlayer = usePreviewMiniPlayerStore((state) =>
     selectThreadPreviewMiniPlayer(state.byThreadKey, activeThreadRef),
@@ -1407,7 +1409,7 @@ export default function ChatView(props: ChatViewProps) {
   // `usePanelPresence` keeps the last open value and compares it by identity, so it takes the
   // store's own object. An object built in this render is new each time, and renders forever.
   const rightPanelPresence = usePanelPresence(
-    rightPanelOpen && activeThreadRef !== null,
+    (rightPanelOpen || panelDetached) && activeThreadRef !== null,
     storedRightPanelState,
     panelAnimationsActive,
     activeThreadKey,
@@ -4050,7 +4052,7 @@ export default function ChatView(props: ChatViewProps) {
       threadRef={activeThreadRef}
       serverThreadRef={routeKind === "server" ? routeThreadRef : null}
       environmentId={activeThread.environmentId}
-      visible={rightPanelOpen}
+      visible={rightPanelOpen || panelDetached}
       composerDraftTarget={composerDraftTarget}
       keybindings={keybindings}
       previewScripts={activeProject ? activeProjectScripts : undefined}
