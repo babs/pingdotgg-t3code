@@ -44,6 +44,7 @@ import {
 import {
   createMemoizedSettledThreadSorter,
   deriveThreadListShelves,
+  filterVisibleThreadListThreads,
   partitionThreadList,
   PROJECT_FOLDER_PREVIEW_COUNT,
   resolveOlderSettledScopes,
@@ -62,6 +63,12 @@ import {
   threadGroupDestinations,
   threadGroupPinTargets,
 } from "@t3tools/client-runtime/state/thread-groups";
+import { isThreadAwaitingReply } from "@t3tools/client-runtime/state/thread-status";
+import {
+  displayThreadTitle,
+  hasThreadAttentionMarker,
+  setThreadAttentionMarker,
+} from "@t3tools/shared/threadAttention";
 import {
   filterSearchableThreads,
   groupProjectIdsByEnvironment,
@@ -1144,6 +1151,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const activeSortMode = useUiStateStore((store) => store.sidebarActiveSortMode);
+  const awaitingReplyFilter = useUiStateStore((store) => store.sidebarAwaitingReplyFilter);
+  const setSidebarAwaitingReplyFilter = useUiStateStore(
+    (store) => store.setSidebarAwaitingReplyFilter,
+  );
+  const changeAwaitingReplyFilter = useStableCallback((enabled: boolean) => {
+    clearSelection();
+    setSidebarAwaitingReplyFilter(enabled);
+    scrollSidebarToTop(sidebarContentRef.current);
+  });
   const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
   const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
   // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
@@ -1253,7 +1269,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? allThreads
       : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
-  const listedThreads =
+  const baseListedThreads =
     promotingDraftThreadKeys.length === 0
       ? threads
       : threads.map((thread) =>
@@ -1261,6 +1277,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? asLaunchingThread(thread)
             : thread,
         );
+  const visibleThreadsForCount = filterVisibleThreadListThreads(baseListedThreads, {
+    scopedProjectKeys: chosenScopeProjectKeys,
+    delegatedUnderParent,
+  });
+  const awaitingReplyClock = useSnoozeWakeClock(baseListedThreads);
+  const awaitingReplyNow = new Date(awaitingReplyClock).toISOString();
+  const awaitingReplyCount = visibleThreadsForCount.filter((thread) =>
+    isThreadAwaitingReply(thread, { now: awaitingReplyNow }),
+  ).length;
+  const listedThreads = awaitingReplyFilter
+    ? baseListedThreads.filter((thread) => isThreadAwaitingReply(thread, { now: awaitingReplyNow }))
+    : baseListedThreads;
   const routeRowThreadKey =
     routeThreadRef === null
       ? null
@@ -1541,7 +1569,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     activeSortMode,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      !awaitingReplyFilter && (scopedProjectGroups.length > 0 || (group.pinned && !group.archived)),
   });
 
   const setThreadGroups = useSetThreadGroups();
@@ -1839,7 +1867,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
     if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
     setRenamingThreadRef(threadRef);
-    setRenamingTitle(title);
+    setRenamingTitle(displayThreadTitle(title));
     renamingOriginalTitleRef.current = title;
   });
   const cancelThreadRename = () => setRenamingThreadRef(null);
@@ -1853,10 +1881,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         toastManager.add({ type: "warning", title: gt`Thread title cannot be empty` });
         return;
       }
-      if (trimmed === originalTitle) return;
+      const nextTitle =
+        hasThreadAttentionMarker(originalTitle) && !hasThreadAttentionMarker(trimmed)
+          ? setThreadAttentionMarker(trimmed, true)
+          : trimmed;
+      if (nextTitle === originalTitle) return;
       const result = await updateThreadMetadata({
         environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId, title: trimmed },
+        input: { threadId: threadRef.threadId, title: nextTitle },
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -3460,6 +3492,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 branch: thread.branch ?? null,
                 isPinned,
                 isSettled,
+                isNeedsReply: hasThreadAttentionMarker(thread.title),
                 isSnoozed,
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
                 isRegeneratingTitle,
@@ -3586,6 +3619,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               messages,
             );
             if (toast) toastManager.add(toast);
+            return;
+          }
+          case "mark-needs-reply":
+          case "clear-needs-reply": {
+            const nextTitle =
+              setThreadAttentionMarker(thread.title, clicked.value === "mark-needs-reply") ||
+              gt`New thread`;
+            if (nextTitle === thread.title) return;
+            const result = await updateThreadMetadata({
+              environmentId: threadRef.environmentId,
+              input: { threadId: threadRef.threadId, title: nextTitle },
+            });
+            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+              const error = squashAtomCommandFailure(result);
+              toastManager.add(
+                stackedThreadToast({
+                  type: "error",
+                  title: gt`Failed to update thread`,
+                  description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
+                }),
+              );
+            }
             return;
           }
           case "mark-unread":
@@ -3809,6 +3864,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         environments={environments}
         environmentMachineById={environmentMachineById}
         onExcludedEnvironmentsChange={changeEnvironmentFilter}
+        awaitingReplyCount={awaitingReplyCount}
+        onAwaitingReplyFilterChange={changeAwaitingReplyFilter}
       />
       <SidebarContent
         ref={sidebarContentRef}
@@ -3997,6 +4054,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   >
                     <PlusIcon className="-mx-0.5 size-3" />
                     <T>Add project</T>
+                  </button>
+                </>
+              ) : awaitingReplyFilter ? (
+                <>
+                  <span>
+                    <T>No threads awaiting reply</T>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => changeAwaitingReplyFilter(false)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                  >
+                    <T>Show all threads</T>
                   </button>
                 </>
               ) : scopedProjectGroups.length > 0 ? (

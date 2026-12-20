@@ -42270,5 +42270,22 @@
   "bd0e9ad01eb6d04c": "Cité",
   "b84c6ad6f6f1d774": "Aller à la réponse",
   "076c79d9c951a35b": "Fancy",
-  "bfd42839497b02f2": "Boring"
+  "bfd42839497b02f2": "Boring",
+  "b45d9701b889355e": "Attend une réponse",
+  "8d959f277c62e47a": "Impossible de mettre à jour le fil",
+  "efc8fa38da6711f9": "Aucun fil en attente de réponse",
+  "acf61e222a12bbef": "Afficher tous les fils",
+  "b80683f1ef173439": "Attend une réponse",
+  "91e08f18f5a8bfaf": "Réponse attendue",
+  "12ad273d4415794d": "Retirer l’attente de réponse",
+  "f55eaf12f9d2bd3e": "Marquer en attente de réponse",
+  "6fefe880ba75449f": "Fils en attente de réponse (cliquer pour tout afficher)",
+  "3cbda470077f5370": [
+    "Filtrer les fils en attente de réponse (",
+    [
+      "count"
+    ],
+    ")"
+  ],
+  "2ebf6abf8786a280": "Filtrer les fils en attente de réponse"
 }

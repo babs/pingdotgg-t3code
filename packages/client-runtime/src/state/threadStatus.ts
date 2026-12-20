@@ -1,5 +1,6 @@
+import { hasThreadAttentionMarker } from "@t3tools/shared/threadAttention";
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
-import { hasUnseenRunFailure } from "./threadSettled.ts";
+import { effectiveSnoozed, hasUnseenRunFailure } from "./threadSettled.ts";
 
 export type ThreadListStatus =
   | "connecting"
@@ -117,17 +118,77 @@ export function resolveThreadListRowStatus(thread: ThreadListRowStatusInput): Th
   return hasUnseenRunFailure(thread) ? status : "ready";
 }
 
+export type ThreadAwaitingReplyInput = ThreadListStatusInput & {
+  readonly title?: string | undefined;
+  readonly interactionMode?: EnvironmentThreadShell["interactionMode"] | undefined;
+  readonly hasActionableProposedPlan?: boolean | undefined;
+  readonly latestRun?: EnvironmentThreadShell["latestRun"] | undefined;
+  readonly settledOverride?: EnvironmentThreadShell["settledOverride"] | undefined;
+  readonly snoozedUntil?: EnvironmentThreadShell["snoozedUntil"] | undefined;
+  readonly snoozedAt?: EnvironmentThreadShell["snoozedAt"] | undefined;
+  readonly pendingUserInputAt?: EnvironmentThreadShell["pendingUserInputAt"] | undefined;
+};
+
+/** Whether a thread awaits a reply or user decision (native wait or explicit attention marker). */
+export function isThreadAwaitingReply(
+  thread: ThreadAwaitingReplyInput,
+  options?: { readonly now?: string | undefined },
+): boolean {
+  if (thread.settledOverride === "settled") return false;
+  if (
+    options?.now !== undefined &&
+    effectiveSnoozed(
+      {
+        snoozedUntil: thread.snoozedUntil ?? null,
+        snoozedAt: thread.snoozedAt ?? null,
+        hasPendingApprovals: thread.hasPendingApprovals,
+        hasPendingUserInput: thread.hasPendingUserInput,
+        pendingSubagentRequest: thread.pendingSubagentRequest ?? null,
+        pendingUserInputAt: thread.pendingUserInputAt ?? null,
+        pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
+      },
+      { now: options.now },
+    )
+  ) {
+    return false;
+  }
+  const status = resolveThreadListStatus(thread);
+  if (status === "approval" || status === "input" || status === "action" || status === "request") {
+    return true;
+  }
+  if (thread.title !== undefined && hasThreadAttentionMarker(thread.title)) {
+    return true;
+  }
+  const latestRunActive =
+    thread.latestRun != null &&
+    (thread.latestRun.status === "queued" ||
+      thread.latestRun.status === "preparing" ||
+      thread.latestRun.status === "starting" ||
+      thread.latestRun.status === "running" ||
+      thread.latestRun.status === "waiting");
+  return (
+    thread.interactionMode === "plan" &&
+    thread.hasActionableProposedPlan === true &&
+    !latestRunActive &&
+    status !== "preparing" &&
+    status !== "working" &&
+    status !== "waiting"
+  );
+}
+
 /** Whether a row steps back visually: it is busy, or it is read and has nothing new. */
 export function shouldRecedeThreadListRow(input: {
   readonly status: ThreadListStatus;
   readonly isUnread: boolean;
   readonly isWoke: boolean;
+  readonly needsReply?: boolean | undefined;
   readonly isActive: boolean;
   readonly isSelected: boolean;
 }): boolean {
   if (
     input.isActive ||
     input.isSelected ||
+    input.needsReply === true ||
     input.status === "input" ||
     input.status === "action" ||
     input.status === "request"

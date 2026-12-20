@@ -37,6 +37,7 @@ export interface PersistedUiState {
   sidebarProjectScopeKeys?: string[];
   sidebarExcludedEnvironmentIds?: string[];
   sidebarActiveSortMode?: string;
+  sidebarAwaitingReplyFilter?: boolean;
   pullRequestMergeMethod?: string;
 }
 
@@ -50,6 +51,7 @@ export interface UiProjectState {
 export interface UiThreadState {
   threadLastVisitedAtById: Record<string, string>;
   sidebarActiveSortMode: SidebarActiveSortMode;
+  sidebarAwaitingReplyFilter: boolean;
 }
 
 export interface UiEndpointState {
@@ -70,6 +72,7 @@ const initialState: UiState = {
   sidebarExcludedEnvironmentIds: [],
   threadLastVisitedAtById: {},
   sidebarActiveSortMode: "manual",
+  sidebarAwaitingReplyFilter: false,
   defaultAdvertisedEndpointKey: null,
   pullRequestMergeMethod: "merge",
 };
@@ -163,6 +166,10 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     sidebarActiveSortMode: isSidebarActiveSortMode(parsed.sidebarActiveSortMode)
       ? parsed.sidebarActiveSortMode
       : initialState.sidebarActiveSortMode,
+    sidebarAwaitingReplyFilter:
+      typeof parsed.sidebarAwaitingReplyFilter === "boolean"
+        ? parsed.sidebarAwaitingReplyFilter
+        : initialState.sidebarAwaitingReplyFilter,
     pullRequestMergeMethod: isPullRequestMergeMethod(parsed.pullRequestMergeMethod)
       ? parsed.pullRequestMergeMethod
       : initialState.pullRequestMergeMethod,
@@ -234,6 +241,7 @@ export function persistState(state: UiState): boolean {
         sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
         sidebarExcludedEnvironmentIds: state.sidebarExcludedEnvironmentIds,
         sidebarActiveSortMode: state.sidebarActiveSortMode,
+        sidebarAwaitingReplyFilter: state.sidebarAwaitingReplyFilter,
         // Older clients read only this field.
         sidebarProjectScopeKey:
           state.sidebarProjectScopeKeys.length === 1
@@ -329,6 +337,12 @@ function setSidebarActiveSortMode(state: UiState, mode: SidebarActiveSortMode): 
   return state.sidebarActiveSortMode === mode ? state : { ...state, sidebarActiveSortMode: mode };
 }
 
+function setSidebarAwaitingReplyFilter(state: UiState, enabled: boolean): UiState {
+  return state.sidebarAwaitingReplyFilter === enabled
+    ? state
+    : { ...state, sidebarAwaitingReplyFilter: enabled };
+}
+
 function setPullRequestMergeMethod(state: UiState, method: PullRequestMergeMethod): UiState {
   return state.pullRequestMergeMethod === method
     ? state
@@ -408,6 +422,7 @@ interface UiStateStore extends UiState {
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
   setSidebarActiveSortMode: (mode: SidebarActiveSortMode) => void;
+  setSidebarAwaitingReplyFilter: (enabled: boolean) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
   reorderProjects: (groups: readonly ProjectOrderGroup[], from: number, to: number) => void;
@@ -465,6 +480,8 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
   setSidebarProjectScopeKeys: (projectKeys) =>
     set((state) => setSidebarProjectScopeKeys(state, projectKeys)),
   setSidebarActiveSortMode: (mode) => set((state) => setSidebarActiveSortMode(state, mode)),
+  setSidebarAwaitingReplyFilter: (enabled) =>
+    set((state) => setSidebarAwaitingReplyFilter(state, enabled)),
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
   setProjectExpanded: (projectIds, expanded) =>
     set((state) => setProjectExpanded(state, projectIds, expanded)),
@@ -487,6 +504,12 @@ useUiStateStore.subscribe((state, previous) => {
   if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) {
     pendingPreferences.sidebarProjectScopeKeys = state.sidebarProjectScopeKeys;
     writeTabProjectScope(state.sidebarProjectScopeKeys);
+  }
+  if (state.sidebarActiveSortMode !== previous.sidebarActiveSortMode) {
+    pendingPreferences.sidebarActiveSortMode = state.sidebarActiveSortMode;
+  }
+  if (state.sidebarAwaitingReplyFilter !== previous.sidebarAwaitingReplyFilter) {
+    pendingPreferences.sidebarAwaitingReplyFilter = state.sidebarAwaitingReplyFilter;
   }
   if (state.defaultAdvertisedEndpointKey !== previous.defaultAdvertisedEndpointKey) {
     pendingPreferences.defaultAdvertisedEndpointKey = state.defaultAdvertisedEndpointKey;

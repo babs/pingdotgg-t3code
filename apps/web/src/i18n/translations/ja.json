@@ -38354,5 +38354,22 @@
   "bd0e9ad01eb6d04c": "引用済み",
   "b84c6ad6f6f1d774": "返信へ移動",
   "076c79d9c951a35b": "Fancy",
-  "bfd42839497b02f2": "Boring"
+  "bfd42839497b02f2": "Boring",
+  "b45d9701b889355e": "Needs Reply",
+  "8d959f277c62e47a": "Failed to update thread",
+  "efc8fa38da6711f9": "No threads awaiting reply",
+  "acf61e222a12bbef": "Show all threads",
+  "b80683f1ef173439": "Needs reply",
+  "91e08f18f5a8bfaf": "Needs reply",
+  "12ad273d4415794d": "Clear needs reply",
+  "f55eaf12f9d2bd3e": "Mark needs reply",
+  "6fefe880ba75449f": "Showing threads awaiting reply (click to show all)",
+  "3cbda470077f5370": [
+    "Filter threads awaiting reply (",
+    [
+      "count"
+    ],
+    ")"
+  ],
+  "2ebf6abf8786a280": "Filter threads awaiting reply"
 }

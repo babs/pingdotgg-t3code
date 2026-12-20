@@ -5,6 +5,7 @@ import {
   LEADING_ORDER_TIER,
   pinOrderKeyBetween,
 } from "@t3tools/shared/pinOrderKey";
+import { hasThreadAttentionMarker } from "@t3tools/shared/threadAttention";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { hasUnseenCompletion, resolveThreadListRowStatus } from "./threadStatus.ts";
 
@@ -593,6 +594,7 @@ export type ActiveSortModeThread = Pick<
   | "remoteWorking"
 > & {
   readonly environmentId?: string | undefined;
+  readonly title?: string | undefined;
   readonly blockedOnThreadWait?: EnvironmentThreadShell["blockedOnThreadWait"] | undefined;
   readonly connectionPhase?: EnvironmentThreadShell["connectionPhase"] | undefined;
   readonly lastVisitedAt?: EnvironmentThreadShell["lastVisitedAt"] | undefined;
@@ -623,9 +625,11 @@ function resolveActiveAttentionPriority(thread: ActiveSortModeThread): number {
   if (
     status === "approval" ||
     status === "input" ||
+    status === "action" ||
     status === "request" ||
     status === "limited" ||
-    thread.hasActionableProposedPlan
+    thread.hasActionableProposedPlan ||
+    (thread.title !== undefined && hasThreadAttentionMarker(thread.title))
   ) {
     return 0;
   }

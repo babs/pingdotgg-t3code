@@ -21,6 +21,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
+import { hasThreadAttentionMarker } from "@t3tools/shared/threadAttention";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
@@ -496,7 +497,7 @@ export interface ThreadListProjectFolder {
 }
 
 export function resolveProjectFolderDot(
-  threads: ReadonlyArray<ThreadListRowStatusInput>,
+  threads: ReadonlyArray<ThreadListRowStatusInput & { readonly title?: string | undefined }>,
 ): ProjectFolderDot | null {
   let hasFailed = false;
   let hasUnread = false;
@@ -508,7 +509,8 @@ export function resolveProjectFolderDot(
       status === "action" ||
       status === "approval" ||
       status === "request" ||
-      status === "limited"
+      status === "limited" ||
+      (thread.title !== undefined && hasThreadAttentionMarker(thread.title))
     )
       return "attention";
     if (status === "failed") hasFailed = true;

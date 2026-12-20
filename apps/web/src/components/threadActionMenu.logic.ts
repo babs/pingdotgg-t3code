@@ -25,6 +25,8 @@ export type ThreadActionMenuId =
   | GroupMenuId
   | "rename"
   | "regenerate-title"
+  | "mark-needs-reply"
+  | "clear-needs-reply"
   | "mark-unread"
   | "organize"
   | "hand-off"
@@ -119,6 +121,7 @@ export interface ThreadActionMenuState {
   readonly branch: string | null;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
+  readonly isNeedsReply?: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
@@ -414,6 +417,11 @@ export function buildSidebarThreadMenuItems(
               },
         ]
       : []),
+    ...(state.isNeedsReply
+      ? [{ id: "clear-needs-reply" as const, label: resolve(msg("Clear needs reply")) }]
+      : !state.isSettled
+        ? [{ id: "mark-needs-reply" as const, label: resolve(msg("Mark needs reply")) }]
+        : []),
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
       : []),
@@ -624,6 +632,23 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    ...(state.isNeedsReply
+      ? [
+          {
+            id: "clear-needs-reply" as const,
+            label: resolve(msg("Clear needs reply")),
+            icon: "message-square",
+          },
+        ]
+      : !state.isSettled
+        ? [
+            {
+              id: "mark-needs-reply" as const,
+              label: resolve(msg("Mark needs reply")),
+              icon: "message-square",
+            },
+          ]
+        : []),
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
       : []),
