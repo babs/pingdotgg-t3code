@@ -184,10 +184,11 @@ export function AssistantSelectionToolbar({
   useEffect(() => {
     if (!viewport) return;
     const clear = () => setSelection(null);
-    // Holding Shift during a mouse selection (at mousedown or release) cites the passage at once.
-    // Plain drags and double-clicks keep native browser selection and the selection toolbar.
+    // Holding Shift during a mouse selection cites at once, unless extending a visible selection
+    // in the viewport natively. Plain drags and double-clicks keep native selection and toolbar.
     let pointerInViewport = false;
     let shiftCite = false;
+    let keepToolbarClearOfCursor = false;
     let shiftClickOrigin: {
       readonly x: number;
       readonly y: number;
@@ -196,6 +197,7 @@ export function AssistantSelectionToolbar({
     const resetGesture = () => {
       pointerInViewport = false;
       shiftCite = false;
+      keepToolbarClearOfCursor = false;
       shiftClickOrigin = null;
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -208,8 +210,27 @@ export function AssistantSelectionToolbar({
         isElementOfAnyWindow(target) &&
         viewport.contains(target) &&
         !target.closest("button, [role=button]");
+      const nativeSelection = inViewport ? view.getSelection() : null;
+      const refiningVisibleSelection =
+        inViewport &&
+        event.shiftKey &&
+        event.detail === 1 &&
+        nativeSelection !== null &&
+        nativeSelection.rangeCount > 0 &&
+        !nativeSelection.isCollapsed &&
+        nativeSelection.getRangeAt(0).intersectsNode(viewport) &&
+        isSelectionRectVisible(nativeSelection.getRangeAt(0).getBoundingClientRect(), [
+          viewport.getBoundingClientRect(),
+        ]);
+      if (refiningVisibleSelection) {
+        resetGesture();
+        // Keep the toolbar off the pointer so click 2 of a slower Shift+double-click hits the word.
+        keepToolbarClearOfCursor = true;
+        return;
+      }
       pointerInViewport = inViewport;
       shiftCite = inViewport && event.shiftKey;
+      keepToolbarClearOfCursor = false;
       shiftClickOrigin = null;
       // Reset any prior selection inside a citable reply so Shift+drag/Shift+double-click starts at
       // the pointer rather than extending an old selection (Firefox requires a caret at the point).
@@ -217,27 +238,25 @@ export function AssistantSelectionToolbar({
         shiftCite &&
         canCiteAtOnce() &&
         isElementOfAnyWindow(target) &&
-        target.closest("[data-assistant-citation-source]") !== null
+        target.closest("[data-assistant-citation-source]") !== null &&
+        nativeSelection !== null
       ) {
-        const nativeSelection = view.getSelection();
-        if (nativeSelection) {
-          if (event.detail >= 2) {
-            nativeSelection.removeAllRanges();
+        if (event.detail >= 2) {
+          nativeSelection.removeAllRanges();
+        } else {
+          const priorAnchor =
+            nativeSelection.rangeCount > 0 &&
+            nativeSelection.anchorNode !== null &&
+            viewport.contains(nativeSelection.anchorNode)
+              ? { node: nativeSelection.anchorNode, offset: nativeSelection.anchorOffset }
+              : null;
+          const point = resolveCaretPoint(view.document, event.clientX, event.clientY);
+          if (point) {
+            nativeSelection.collapse(point.node, point.offset);
           } else {
-            const priorAnchor =
-              nativeSelection.rangeCount > 0 &&
-              nativeSelection.anchorNode !== null &&
-              viewport.contains(nativeSelection.anchorNode)
-                ? { node: nativeSelection.anchorNode, offset: nativeSelection.anchorOffset }
-                : null;
-            const point = resolveCaretPoint(view.document, event.clientX, event.clientY);
-            if (point) {
-              nativeSelection.collapse(point.node, point.offset);
-            } else {
-              nativeSelection.removeAllRanges();
-            }
-            shiftClickOrigin = { x: event.clientX, y: event.clientY, priorAnchor };
+            nativeSelection.removeAllRanges();
           }
+          shiftClickOrigin = { x: event.clientX, y: event.clientY, priorAnchor };
         }
       }
     };
@@ -255,6 +274,7 @@ export function AssistantSelectionToolbar({
         // Stationary Shift+click (no drag): preserve native range extension from an earlier anchor,
         // or suppress Chromium's 1-char snap when there was no prior anchor.
         shiftCite = false;
+        keepToolbarClearOfCursor = true;
         const nativeSelection = view.getSelection();
         if (!nativeSelection) return;
         if (origin.priorAnchor?.node.isConnected) {
@@ -278,6 +298,7 @@ export function AssistantSelectionToolbar({
     };
     const update = (release: SelectionPoint | null) => {
       const citeNow = shiftCite && canCiteAtOnce();
+      const toolbarRelease = keepToolbarClearOfCursor ? null : release;
       resetGesture();
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
@@ -351,7 +372,7 @@ export function AssistantSelectionToolbar({
           selection: rect,
           // The message's own edge, so selections without a release point share one column.
           anchorLeft: captured.source.getBoundingClientRect().left,
-          release,
+          release: toolbarRelease,
         },
       };
       if (citeNow && citeAtOnce(next.citation, next.sourceAnchor)) {

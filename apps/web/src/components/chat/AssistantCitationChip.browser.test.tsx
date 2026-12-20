@@ -970,7 +970,7 @@ describe("AssistantSelectionToolbar shift-to-cite", () => {
       <div
         ref={setViewport}
         data-assistant-selection-viewport="true"
-        style={{ width: 640, height: 240, overflow: "auto", padding: 16 }}
+        style={{ width: 640, height: 240, overflow: "auto", padding: "64px 16px 16px" }}
       >
         <p
           data-assistant-citation-source={citation.messageId}
@@ -1080,7 +1080,9 @@ describe("AssistantSelectionToolbar shift-to-cite", () => {
     });
     expect(cited).toEqual(["omega", "inlineToken", "middle filler"]);
 
-    // 5. Stationary Shift+click after selecting alpha preserves native range extension + toolbar without auto-citing.
+    // 5. Stationary Shift+click after selecting alpha preserves native range extension + toolbar
+    // without auto-citing, and keeps the toolbar clear of the pointer so a slower Shift+double-click
+    // still lands on the word instead of hitting the Cite button.
     await userEvent.dblClick(alphaEl!);
     await act(async () => {
       vi.advanceTimersByTime(32);
@@ -1092,6 +1094,9 @@ describe("AssistantSelectionToolbar shift-to-cite", () => {
     expect(cited).toEqual(["omega", "inlineToken", "middle filler"]);
     expect(window.getSelection()?.toString()).toContain("alpha");
     expect(citeToolbarBtn()).not.toBeNull();
+    const toolbar = document.querySelector<HTMLElement>('[role="toolbar"]')!;
+    const toolbarTop = Number.parseFloat(toolbar.style.top);
+    expect(toolbarTop + toolbar.offsetHeight).toBeLessThanOrEqual(omegaRect.top);
 
     // 5b. Stationary Shift+click with an empty selection (rangeCount === 0) does not throw or cite.
     window.getSelection()!.removeAllRanges();
@@ -1141,7 +1146,9 @@ describe("AssistantSelectionToolbar shift-to-cite", () => {
     });
     expect(cited).toEqual(["omega", "inlineToken", "middle filler"]);
 
-    // 5c. Shift+mousedown followed by a drag (>= 3px) cites immediately even if Shift lifts before mouseup.
+    // 5c. Shift+mousedown with only a collapsed caret followed by a drag (>= 3px) cites immediately
+    // even if Shift lifts before mouseup (guards the !isCollapsed distinction).
+    window.getSelection()!.collapse(alphaEl!.firstChild!, 0);
     await act(async () => {
       source.dispatchEvent(
         new PointerEvent("pointerdown", {
@@ -1186,6 +1193,77 @@ describe("AssistantSelectionToolbar shift-to-cite", () => {
       vi.advanceTimersByTime(32);
     });
     expect(cited).toEqual(["omega", "inlineToken", "middle filler", "words here"]);
+
+    // 5d. With an existing visible selection, Shift+drag keeps native refinement + toolbar without auto-citing.
+    await userEvent.dblClick(alphaEl!);
+    await act(async () => {
+      vi.advanceTimersByTime(32);
+    });
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          isPrimary: true,
+          shiftKey: true,
+          clientX: omegaRect.left + 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      source.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          button: 0,
+          detail: 1,
+          shiftKey: true,
+          clientX: omegaRect.left + 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      // Existing visible selection stays intact for native extension.
+      expect(window.getSelection()?.isCollapsed).toBe(false);
+      window.getSelection()!.setBaseAndExtent(alphaEl!.firstChild!, 0, omegaEl!.firstChild!, 5);
+      window.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          button: 0,
+          isPrimary: true,
+          shiftKey: true,
+          clientX: omegaRect.right + 10,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      window.dispatchEvent(
+        new MouseEvent("mouseup", {
+          bubbles: true,
+          button: 0,
+          detail: 1,
+          shiftKey: true,
+          clientX: omegaRect.right + 10,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      vi.advanceTimersByTime(32);
+    });
+    expect(cited).toEqual(["omega", "inlineToken", "middle filler", "words here"]);
+    expect(window.getSelection()?.toString()).toContain("alpha");
+    expect(window.getSelection()?.toString()).toContain("omega");
+    expect(citeToolbarBtn()).not.toBeNull();
+
+    // 5e. Plain click on unselected text (collapsed caret) followed by stationary Shift+click extends natively + shows toolbar.
+    window.getSelection()!.removeAllRanges();
+    await userEvent.click(alphaEl!);
+    await userEvent.click(omegaEl!, { modifiers: ["Shift"] });
+    await act(async () => {
+      vi.advanceTimersByTime(32);
+    });
+    expect(cited).toEqual(["omega", "inlineToken", "middle filler", "words here"]);
+    expect(window.getSelection()?.toString()).toContain("middle filler");
+    expect(citeToolbarBtn()).not.toBeNull();
+    const caretToolbar = document.querySelector<HTMLElement>('[role="toolbar"]')!;
+    expect(
+      Number.parseFloat(caretToolbar.style.top) + caretToolbar.offsetHeight,
+    ).toBeLessThanOrEqual(omegaRect.top);
 
     // 6. Shift+mousedown inside a non-citable row leaves an existing collapsed caret intact.
     const userCaret = document.createRange();
