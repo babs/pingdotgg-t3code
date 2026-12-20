@@ -877,6 +877,78 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
                   ...(input.interactionMode === undefined
                     ? {}
                     : { interactionMode: input.interactionMode }),
+                  ...(input.gateScript == null ? {} : { gateScript: input.gateScript }),
+                },
+              };
+            }),
+        }),
+      }),
+    ),
+  );
+});
+
+it.effect("schedule_task and list_scheduled_tasks forward gateScript through MCP handlers", () => {
+  const upserts: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (access: "auto" | "full-access", name: string, args: Record<string, unknown>) =>
+      server
+        .callTool({ name, arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope(access)),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const refused = yield* call("auto", "schedule_task", {
+      scheduledTaskId: "task-auto",
+      gateScript: "test -f ready",
+    });
+    expect(declaredFailure(refused)).toMatchObject({ code: "capability_denied" });
+    const updated = yield* call("full-access", "schedule_task", {
+      scheduledTaskId: "task-full-access",
+      gateScript: "test -f ready",
+    });
+    expect(updated.isError).toBe(false);
+    expect(upserts.at(-1)).toMatchObject({ gateScript: "test -f ready" });
+    expect(updated.structuredContent).toMatchObject({ gateScript: "test -f ready" });
+    const cleared = yield* call("full-access", "schedule_task", {
+      scheduledTaskId: "task-full-access",
+      gateScript: null,
+    });
+    expect(cleared.isError).toBe(false);
+    expect(upserts.at(-1)).toMatchObject({ gateScript: null });
+    expect(cleared.structuredContent).not.toHaveProperty("gateScript");
+    const listed = yield* call("auto", "list_scheduled_tasks", { projectId: "project-a" });
+    expect(listed.isError).toBe(false);
+    expect(listed.structuredContent).toMatchObject({
+      tasks: expect.arrayContaining([
+        expect.objectContaining({
+          scheduledTaskId: "task-full-access",
+          gateScript: "test -f stored",
+        }),
+      ]),
+    });
+  }).pipe(
+    Effect.provide(
+      layerOrchestratorServer({
+        wrapScheduledTasks: () => ({
+          list: () =>
+            Effect.succeed({
+              tasks: [
+                {
+                  ...scheduledTask("task-full-access", "full-access"),
+                  gateScript: "test -f stored",
+                },
+                scheduledTask("task-auto", "auto"),
+              ],
+            }),
+          upsert: (input) =>
+            Effect.sync(() => {
+              upserts.push(input);
+              const base = scheduledTask(input.id ?? "task-full-access", "full-access");
+              return {
+                task: {
+                  ...base,
+                  ...(input.gateScript == null ? {} : { gateScript: input.gateScript }),
                 },
               };
             }),

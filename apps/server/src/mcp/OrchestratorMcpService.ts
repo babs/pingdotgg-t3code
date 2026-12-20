@@ -350,6 +350,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
         ? "running"
         : task.lastRunStatus,
     ...(task.lastRunQueued ? { lastRunQueued: true } : {}),
+    ...(task.gateScript === undefined ? {} : { gateScript: task.gateScript }),
     ...(task.webhook?.url == null || !mayRun || task.blockedByPolicy !== undefined
       ? {}
       : { webhookUrl: task.webhook.url }),
@@ -2761,6 +2762,50 @@ const make = Effect.gen(function* () {
     return task;
   });
 
+  const resolveScheduledTaskGateScript = Effect.fn(
+    "OrchestratorMcpService.resolveScheduledTaskGateScript",
+  )(function* (
+    scope: McpInvocationScope,
+    limits: {
+      readonly runtimeMode: RuntimeMode;
+      readonly interactionMode: ProviderInteractionMode;
+    },
+    scheduleType: ScheduledTask["schedule"]["type"],
+    gateScript: string | null | undefined,
+    existingGateScript?: string | undefined,
+  ): Effect.fn.Return<string | null | undefined, OrchestratorMcpFailure> {
+    if (gateScript === undefined) {
+      if (scheduleType === "webhook" && existingGateScript !== undefined) {
+        return yield* failure(
+          "invalid_request",
+          "Gate scripts only run on timed schedules, not webhook tasks. Pass `gateScript: null` to clear it when switching to a webhook.",
+        );
+      }
+      return undefined;
+    }
+    const normalized = gateScript === null ? null : gateScript.trim() || null;
+    if (normalized === null) return null;
+    const policyCeiling = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
+    if (
+      (scope.runtimeModeCeiling !== undefined && scope.runtimeModeCeiling !== "full-access") ||
+      (policyCeiling !== undefined && policyCeiling !== "full-access") ||
+      limits.runtimeMode !== "full-access" ||
+      limits.interactionMode !== "default"
+    ) {
+      return yield* failure(
+        "capability_denied",
+        "Setting a scheduled task gateScript requires full-access/default permissions within the server runtime mode ceiling.",
+      );
+    }
+    if (scheduleType === "webhook") {
+      return yield* failure(
+        "invalid_request",
+        "Gate scripts only run on timed schedules, not webhook tasks.",
+      );
+    }
+    return normalized;
+  });
+
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
@@ -2778,6 +2823,12 @@ const make = Effect.gen(function* () {
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
+      const gateScript = yield* resolveScheduledTaskGateScript(
+        scope,
+        limits,
+        input.schedule.type,
+        input.gateScript,
+      );
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
       const derivedTitle = promptTitle(input.prompt);
@@ -2810,6 +2861,7 @@ const make = Effect.gen(function* () {
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
+        ...(gateScript === undefined ? {} : { gateScript }),
         createdBy: "agent",
         creationSource: "mcp",
         ...(commandId === undefined ? {} : { commandId }),
@@ -2892,6 +2944,14 @@ const make = Effect.gen(function* () {
             "To move this task to a new thread with fresh sessions, first unbind it with bindToCurrentThread: false, then set freshSession: true in a second call.",
           );
         }
+        const effectiveSchedule = input.schedule ?? existing.schedule;
+        const gateScript = yield* resolveScheduledTaskGateScript(
+          scope,
+          limits,
+          effectiveSchedule.type,
+          input.gateScript,
+          existing.schedule.type !== "webhook" ? existing.gateScript : undefined,
+        );
         const threadId =
           input.bindToCurrentThread === undefined
             ? existing.threadId
@@ -2909,7 +2969,7 @@ const make = Effect.gen(function* () {
           title: firstLineTitle(input.title) ?? existing.title,
           prompt: input.prompt ?? existing.prompt,
           enabled: input.enabled ?? existing.enabled,
-          schedule: input.schedule ?? existing.schedule,
+          schedule: effectiveSchedule,
           projectId: existing.projectId,
           threadId,
           threadMode:
@@ -2927,6 +2987,7 @@ const make = Effect.gen(function* () {
           workspaceStrategy,
           // Omitted keeps the stored mode, which may be one only Settings offers.
           ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
+          ...(gateScript === undefined ? {} : { gateScript }),
           modelSelection: existing.modelSelection,
           runtimeMode: existing.runtimeMode,
           interactionMode: existing.interactionMode,
