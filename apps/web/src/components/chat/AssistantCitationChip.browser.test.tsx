@@ -5,6 +5,7 @@ import {
 } from "@t3tools/shared/assistantCitations";
 import { createRef, useEffect, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -18,6 +19,7 @@ import {
 import { ComposerContextActionsContext } from "../composerContextActions";
 import { chooseAudioDestination } from "../../speech/voiceConsent";
 import { HiddenThreadContext } from "./backgroundThread";
+import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import { GlobalVoiceInputIndicator } from "./GlobalVoiceInputIndicator";
 import {
   syncSentCitationHighlights,
@@ -937,5 +939,315 @@ describe("draft citation source hover feedback", () => {
     expect(mixedText.indexOf("Draft follow-up on reprise")).toBeLessThan(
       mixedText.indexOf("Saved note on reprise"),
     );
+  });
+});
+
+describe("AssistantSelectionToolbar shift-to-cite", () => {
+  function selectSubstring(root: HTMLElement, needle: string) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const value = node.nodeValue ?? "";
+      const index = value.indexOf(needle);
+      if (index === -1) continue;
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + needle.length);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return range;
+    }
+    throw new Error(`Substring not found: ${needle}`);
+  }
+
+  function SelectionHarness({
+    onCite,
+  }: {
+    onCite: (citation: AssistantCitation, anchor: AssistantCitationSourceAnchor) => boolean;
+  }) {
+    const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+    return (
+      <div
+        ref={setViewport}
+        data-assistant-selection-viewport="true"
+        style={{ width: 640, height: 240, overflow: "auto", padding: 16 }}
+      >
+        <p
+          data-assistant-citation-source={citation.messageId}
+          data-assistant-citation-environment={citation.environmentId}
+          data-assistant-citation-thread={citation.threadId}
+        >
+          <span>alpha</span> middle filler words here <code>inlineToken</code> and{" "}
+          <span>omega</span>.
+        </p>
+        <p data-non-citable-row="true">User message first second third.</p>
+        <AssistantSelectionToolbar
+          viewport={viewport}
+          isWorking={false}
+          threadRef={{ environmentId: citation.environmentId, threadId: citation.threadId }}
+          onCite={onCite}
+        />
+      </div>
+    );
+  }
+
+  it("keeps plain double-click native and cites immediately when Shift is held during selection", async () => {
+    using _timers = fakeTimers();
+    const cited: string[] = [];
+    const onCite = vi.fn((item: AssistantCitation) => {
+      cited.push(item.text);
+      return true;
+    });
+
+    await using screen = await render(<SelectionHarness onCite={onCite} />);
+    const source = screen.container.querySelector<HTMLElement>("[data-assistant-citation-source]")!;
+    const [alphaEl, omegaEl] = [...source.querySelectorAll<HTMLElement>("span")];
+    const codeEl = source.querySelector<HTMLElement>("code")!;
+    const userRow = screen.container.querySelector<HTMLElement>("[data-non-citable-row]")!;
+    const citeToolbarBtn = () =>
+      document.querySelector<HTMLButtonElement>('[data-assistant-cite-action="enabled"]');
+
+    // 1. Plain double-click without Shift keeps native selection and shows the toolbar.
+    await userEvent.dblClick(alphaEl!);
+    await act(async () => {
+      vi.advanceTimersByTime(32);
+    });
+    expect(cited).toEqual([]);
+    expect(window.getSelection()?.toString().trim()).toBe("alpha");
+    expect(citeToolbarBtn()).not.toBeNull();
+
+    // 2. Shift+double-click on another word replaces the prior visible selection instead of extending it.
+    await userEvent.dblClick(omegaEl!, { modifiers: ["Shift"] });
+    await act(async () => {
+      vi.advanceTimersByTime(32);
+    });
+    expect(cited).toEqual(["omega"]);
+    expect(window.getSelection()?.isCollapsed).toBe(true);
+    expect(citeToolbarBtn()).toBeNull();
+
+    // 3. Shift+double-click inside inline code cites the token at once.
+    await userEvent.dblClick(codeEl, { modifiers: ["Shift"] });
+    await act(async () => {
+      vi.advanceTimersByTime(32);
+    });
+    expect(cited).toEqual(["omega", "inlineToken"]);
+
+    // 4. Plain drag + holding Shift on release cites immediately.
+    const omegaRect = omegaEl!.getBoundingClientRect();
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          isPrimary: true,
+          clientX: omegaRect.left + 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      source.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          button: 0,
+          detail: 1,
+          clientX: omegaRect.left + 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "Shift", shiftKey: true }),
+      );
+      selectSubstring(source, "middle filler");
+      window.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          button: 0,
+          isPrimary: true,
+          clientX: omegaRect.right - 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      window.dispatchEvent(
+        new MouseEvent("mouseup", {
+          bubbles: true,
+          button: 0,
+          detail: 1,
+          shiftKey: true,
+          clientX: omegaRect.right - 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      vi.advanceTimersByTime(32);
+    });
+    expect(cited).toEqual(["omega", "inlineToken", "middle filler"]);
+
+    // 5. Stationary Shift+click after selecting alpha preserves native range extension + toolbar without auto-citing.
+    await userEvent.dblClick(alphaEl!);
+    await act(async () => {
+      vi.advanceTimersByTime(32);
+    });
+    await userEvent.click(omegaEl!, { modifiers: ["Shift"] });
+    await act(async () => {
+      vi.advanceTimersByTime(32);
+    });
+    expect(cited).toEqual(["omega", "inlineToken", "middle filler"]);
+    expect(window.getSelection()?.toString()).toContain("alpha");
+    expect(citeToolbarBtn()).not.toBeNull();
+
+    // 5b. Stationary Shift+click with an empty selection (rangeCount === 0) does not throw or cite.
+    window.getSelection()!.removeAllRanges();
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          isPrimary: true,
+          shiftKey: true,
+          clientX: 0,
+          clientY: 0,
+        }),
+      );
+      source.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          button: 0,
+          detail: 1,
+          shiftKey: true,
+          clientX: 0,
+          clientY: 0,
+        }),
+      );
+      window.getSelection()!.removeAllRanges();
+      window.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          button: 0,
+          isPrimary: true,
+          shiftKey: true,
+          clientX: 0,
+          clientY: 0,
+        }),
+      );
+      window.dispatchEvent(
+        new MouseEvent("mouseup", {
+          bubbles: true,
+          button: 0,
+          detail: 1,
+          shiftKey: true,
+          clientX: 0,
+          clientY: 0,
+        }),
+      );
+      vi.advanceTimersByTime(32);
+    });
+    expect(cited).toEqual(["omega", "inlineToken", "middle filler"]);
+
+    // 5c. Shift+mousedown followed by a drag (>= 3px) cites immediately even if Shift lifts before mouseup.
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          isPrimary: true,
+          shiftKey: true,
+          clientX: omegaRect.left + 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      source.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          button: 0,
+          detail: 1,
+          shiftKey: true,
+          clientX: omegaRect.left + 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      selectSubstring(source, "words here");
+      window.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          button: 0,
+          isPrimary: true,
+          clientX: omegaRect.right + 10,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      window.dispatchEvent(
+        new MouseEvent("mouseup", {
+          bubbles: true,
+          button: 0,
+          detail: 1,
+          shiftKey: false,
+          clientX: omegaRect.right + 10,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      vi.advanceTimersByTime(32);
+    });
+    expect(cited).toEqual(["omega", "inlineToken", "middle filler", "words here"]);
+
+    // 6. Shift+mousedown inside a non-citable row leaves an existing collapsed caret intact.
+    const userCaret = document.createRange();
+    userCaret.setStart(userRow.firstChild!, 0);
+    userCaret.collapse(true);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(userCaret);
+    await act(async () => {
+      userRow.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, button: 0, detail: 1, shiftKey: true }),
+      );
+    });
+    expect(window.getSelection()!.anchorNode).toBe(userRow.firstChild);
+    expect(window.getSelection()!.anchorOffset).toBe(0);
+
+    // 7. Non-Shift keydown (e.g. Shift+ArrowRight) disarms an armed Shift gesture and does not auto-cite.
+    await act(async () => {
+      source.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          isPrimary: true,
+          shiftKey: true,
+          clientX: omegaRect.left + 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      source.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          button: 0,
+          detail: 1,
+          shiftKey: true,
+          clientX: omegaRect.left + 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight", shiftKey: true }),
+      );
+      selectSubstring(source, "alpha");
+      window.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          button: 0,
+          isPrimary: true,
+          clientX: omegaRect.right - 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      window.dispatchEvent(
+        new MouseEvent("mouseup", {
+          bubbles: true,
+          button: 0,
+          detail: 1,
+          clientX: omegaRect.right - 1,
+          clientY: omegaRect.top + 4,
+        }),
+      );
+      vi.advanceTimersByTime(32);
+    });
+    expect(cited).toEqual(["omega", "inlineToken", "middle filler", "words here"]);
+    expect(citeToolbarBtn()).not.toBeNull();
   });
 });

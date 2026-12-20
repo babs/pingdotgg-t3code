@@ -36,6 +36,34 @@ import { Button } from "../ui/button";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 
+const SHIFT_DRAG_THRESHOLD_PX = 3;
+
+interface CaretPoint {
+  readonly node: Node;
+  readonly offset: number;
+}
+
+function resolveCaretPoint(doc: Document, x: number, y: number): CaretPoint | null {
+  const caretPos = (
+    doc as Document & {
+      caretPositionFromPoint?: (
+        px: number,
+        py: number,
+      ) => { offsetNode: Node; offset: number } | null;
+    }
+  ).caretPositionFromPoint?.(x, y);
+  if (caretPos) {
+    return { node: caretPos.offsetNode, offset: caretPos.offset };
+  }
+  const caretRange = (
+    doc as Document & { caretRangeFromPoint?: (px: number, py: number) => Range | null }
+  ).caretRangeFromPoint?.(x, y);
+  if (caretRange) {
+    return { node: caretRange.startContainer, offset: caretRange.startOffset };
+  }
+  return null;
+}
+
 export function AssistantSelectionToolbar({
   viewport,
   isWorking,
@@ -156,25 +184,101 @@ export function AssistantSelectionToolbar({
   useEffect(() => {
     if (!viewport) return;
     const clear = () => setSelection(null);
-    // A selection started by a double-click (a word, or words dragged from it) is cited on release.
-    // Code keeps its toolbar: a double-click there usually means copying an identifier or path.
-    let doubleClick = false;
-    // A key ends the gesture: Shift+Arrow turns it into a keyboard selection.
-    const endGesture = () => {
-      doubleClick = false;
+    // Holding Shift during a mouse selection (at mousedown or release) cites the passage at once.
+    // Plain drags and double-clicks keep native browser selection and the selection toolbar.
+    let pointerInViewport = false;
+    let shiftCite = false;
+    let shiftClickOrigin: {
+      readonly x: number;
+      readonly y: number;
+      readonly priorAnchor: CaretPoint | null;
+    } | null = null;
+    const resetGesture = () => {
+      pointerInViewport = false;
+      shiftCite = false;
+      shiftClickOrigin = null;
     };
-    const armDoubleClick = (event: globalThis.MouseEvent) => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Shift") resetGesture();
+    };
+    const onMouseDown = (event: globalThis.MouseEvent) => {
       const target = event.target;
-      doubleClick =
+      const inViewport =
         event.button === 0 &&
-        event.detail === 2 &&
         isElementOfAnyWindow(target) &&
         viewport.contains(target) &&
-        !target.closest("code, pre, button, [role=button]");
+        !target.closest("button, [role=button]");
+      pointerInViewport = inViewport;
+      shiftCite = inViewport && event.shiftKey;
+      shiftClickOrigin = null;
+      // Reset any prior selection inside a citable reply so Shift+drag/Shift+double-click starts at
+      // the pointer rather than extending an old selection (Firefox requires a caret at the point).
+      if (
+        shiftCite &&
+        canCiteAtOnce() &&
+        isElementOfAnyWindow(target) &&
+        target.closest("[data-assistant-citation-source]") !== null
+      ) {
+        const nativeSelection = view.getSelection();
+        if (nativeSelection) {
+          if (event.detail >= 2) {
+            nativeSelection.removeAllRanges();
+          } else {
+            const priorAnchor =
+              nativeSelection.rangeCount > 0 &&
+              nativeSelection.anchorNode !== null &&
+              viewport.contains(nativeSelection.anchorNode)
+                ? { node: nativeSelection.anchorNode, offset: nativeSelection.anchorOffset }
+                : null;
+            const point = resolveCaretPoint(view.document, event.clientX, event.clientY);
+            if (point) {
+              nativeSelection.collapse(point.node, point.offset);
+            } else {
+              nativeSelection.removeAllRanges();
+            }
+            shiftClickOrigin = { x: event.clientX, y: event.clientY, priorAnchor };
+          }
+        }
+      }
+    };
+    const onMouseUp = (event: globalThis.MouseEvent) => {
+      if (event.button !== 0) return;
+      const origin = shiftClickOrigin;
+      const startedInViewport = pointerInViewport;
+      pointerInViewport = false;
+      shiftClickOrigin = null;
+      if (
+        origin !== null &&
+        event.detail === 1 &&
+        Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < SHIFT_DRAG_THRESHOLD_PX
+      ) {
+        // Stationary Shift+click (no drag): preserve native range extension from an earlier anchor,
+        // or suppress Chromium's 1-char snap when there was no prior anchor.
+        shiftCite = false;
+        const nativeSelection = view.getSelection();
+        if (!nativeSelection) return;
+        if (origin.priorAnchor?.node.isConnected) {
+          const extent = resolveCaretPoint(view.document, event.clientX, event.clientY);
+          if (extent) {
+            nativeSelection.setBaseAndExtent(
+              origin.priorAnchor.node,
+              origin.priorAnchor.offset,
+              extent.node,
+              extent.offset,
+            );
+            return;
+          }
+        }
+        if (nativeSelection.rangeCount > 0 && !nativeSelection.isCollapsed) {
+          nativeSelection.collapseToStart();
+        }
+      } else if (startedInViewport && event.shiftKey) {
+        shiftCite = true;
+      }
     };
     const update = (release: SelectionPoint | null) => {
-      const citeNow = doubleClick && canCiteAtOnce();
-      endGesture();
+      const citeNow = shiftCite && canCiteAtOnce();
+      resetGesture();
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
       const messageId = captured?.source.dataset.assistantCitationSource;
@@ -268,11 +372,13 @@ export function AssistantSelectionToolbar({
     // Cite belongs to whichever visible timeline owns the selection; Tab stays foreground-only.
     if (!hiddenThread) view.document.addEventListener("keydown", handleKeyDown, true);
     view.document.addEventListener("selectionchange", actions.selectionChanged);
-    view.document.addEventListener("mousedown", armDoubleClick, true);
-    view.document.addEventListener("keydown", endGesture, true);
+    view.document.addEventListener("mousedown", onMouseDown, true);
+    view.addEventListener("mouseup", onMouseUp, true);
+    view.document.addEventListener("keydown", onKeyDown, true);
     return () => {
-      view.document.removeEventListener("mousedown", armDoubleClick, true);
-      view.document.removeEventListener("keydown", endGesture, true);
+      view.document.removeEventListener("mousedown", onMouseDown, true);
+      view.removeEventListener("mouseup", onMouseUp, true);
+      view.document.removeEventListener("keydown", onKeyDown, true);
       view.document.removeEventListener("keydown", handleKeyDown, true);
       view.document.removeEventListener("selectionchange", actions.selectionChanged);
       actions.dispose();
