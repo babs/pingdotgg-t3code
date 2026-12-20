@@ -1,4 +1,5 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
+import { displayThreadTitle, hasThreadAttentionMarker } from "@t3tools/shared/threadAttention";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
@@ -55,6 +56,7 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
+  MessageSquareDotIcon,
   PinIcon,
   PinOffIcon,
   SquarePenIcon,
@@ -371,7 +373,7 @@ function SidebarThreadTooltip({
   return (
     <>
       <ThreadHoverCard
-        title={thread.title}
+        title={displayThreadTitle(thread.title)}
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
             <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
@@ -719,6 +721,7 @@ const TOP_STATUS_ICONS = {
   request: UserFilledIcon,
   approval: ShieldAlertFilledIcon,
   failed: CircleAlertFilledIcon,
+  needsReply: MessageSquareDotIcon,
   done: CircleCheckFilledIcon,
   woke: AlarmClockFilledIcon,
 } as const;
@@ -743,6 +746,7 @@ export function resolveThreadStatusPresentation(
     readonly goal: boolean;
     readonly woke: boolean;
     readonly unread: boolean;
+    readonly needsReply?: boolean | undefined;
   },
 ) {
   return input.status === "preparing" || input.status === "working"
@@ -801,19 +805,27 @@ export function resolveThreadStatusPresentation(
                       icon: "failed" as const,
                       className: "text-error-foreground",
                     }
-                  : input.woke
+                  : input.needsReply
                     ? {
-                        label: gt({ context: "thread status: woke from snooze" })`Woke`,
-                        icon: "woke" as const,
-                        className: "text-info-foreground",
+                        label: gt({
+                          context: "thread status: marked as awaiting user reply",
+                        })`Needs reply`,
+                        icon: "needsReply" as const,
+                        className: "text-indigo-600 dark:text-indigo-300",
                       }
-                    : input.unread
+                    : input.woke
                       ? {
-                          label: gt({ context: "thread status" })`Done`,
-                          icon: "done" as const,
-                          className: "text-success-foreground",
+                          label: gt({ context: "thread status: woke from snooze" })`Woke`,
+                          icon: "woke" as const,
+                          className: "text-info-foreground",
                         }
-                      : null;
+                      : input.unread
+                        ? {
+                            label: gt({ context: "thread status" })`Done`,
+                            icon: "done" as const,
+                            className: "text-success-foreground",
+                          }
+                        : null;
 }
 
 /** Resolves a thread row's status and top-right badge; null `topStatus` leaves the slot to time. */
@@ -831,6 +843,7 @@ export function resolveSidebarThreadStatus(
     wokeAtDate !== null &&
     (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
     thread.settledOverride !== "settled";
+  const needsReply = thread.settledOverride !== "settled" && hasThreadAttentionMarker(thread.title);
   const topStatus =
     status === "connecting" || status === "reconnecting" || status === "offline"
       ? {
@@ -848,8 +861,9 @@ export function resolveSidebarThreadStatus(
           goal: thread.goal?.status === "active",
           woke: isWoke,
           unread: isUnread,
+          needsReply,
         });
-  return { status, topStatus, isWoke, isUnread };
+  return { status, topStatus, isWoke, isUnread, needsReply };
 }
 
 export function ThreadTopStatusLabel(props: {
@@ -1126,7 +1140,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
+  const { isUnread, status, isWoke, needsReply, topStatus } = resolveSidebarThreadStatus(
     thread,
     lastVisitedAt,
     props.wokeAt,
@@ -1136,9 +1150,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     status,
     isUnread,
     isWoke,
+    needsReply,
     isActive: props.isActive,
     isSelected,
   });
+  const renderedTitle = displayThreadTitle(thread.title);
   const isWokeStatus = topStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
@@ -1369,7 +1385,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: renderedTitle,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
@@ -1412,6 +1428,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               ? "text-secondary-label"
               : props.isActive ||
                   isWoke ||
+                  needsReply ||
                   status === "input" ||
                   status === "action" ||
                   status === "request"
@@ -1423,9 +1440,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   const titleText = (
     <>
-      {thread.title}
+      {renderedTitle}
       {isRegeneratingTitle ? (
-        <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+        <ActivityShimmerOverlay className="truncate">{renderedTitle}</ActivityShimmerOverlay>
       ) : null}
     </>
   );
@@ -1456,7 +1473,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       draggable={false}
       tabIndex={-1}
       className={titleClassName}
-      dir={textDirection(thread.title)}
+      dir={textDirection(renderedTitle)}
       onClick={handleTitleLinkClick}
       // A pressed link takes focus, which would cut the row off from F2 and Enter.
       onFocus={(event) => event.currentTarget.closest<HTMLElement>("[data-sidebar-row]")?.focus()}
@@ -1467,7 +1484,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <span
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={titleClassName}
-      dir={textDirection(thread.title)}
+      dir={textDirection(renderedTitle)}
     >
       {titleText}
     </span>
@@ -2643,9 +2660,11 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                     : "text-foreground",
               )}
             >
-              {thread.title}
+              {displayThreadTitle(thread.title)}
               {isRegeneratingTitle ? (
-                <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+                <ActivityShimmerOverlay className="truncate">
+                  {displayThreadTitle(thread.title)}
+                </ActivityShimmerOverlay>
               ) : null}
             </span>
             <span id={`${props.resultId}-pr`} className="contents">

@@ -59,6 +59,7 @@ describe("buildThreadActionMenuItems", () => {
             "snooze",
             "rename",
             "regenerate-title",
+            "mark-needs-reply",
             "auto-settle",
             "archive",
             "delete",
@@ -104,6 +105,7 @@ describe("buildSidebarThreadMenuItems", () => {
       ]);
     expect(disabled(items)).toEqual([
       "pin",
+      "mark-needs-reply",
       "rename",
       "regenerate-title",
       "organize",

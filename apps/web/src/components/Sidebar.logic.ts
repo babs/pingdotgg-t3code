@@ -13,6 +13,7 @@ import {
   waitsOnlyOnUserAction,
 } from "@t3tools/client-runtime/state/thread-status";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { hasThreadAttentionMarker } from "@t3tools/shared/threadAttention";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import * as React from "react";
 import { type M, mSource, msg } from "gt-react";
@@ -895,6 +896,8 @@ type ThreadStatusInput = Pick<
   | "connectionPhase"
   | "remoteWorking"
 > & {
+  title?: string | undefined;
+  settledOverride?: SidebarThreadSummary["settledOverride"] | undefined;
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
   source?:
@@ -1372,6 +1375,19 @@ export function resolveThreadStatusPill(input: {
       label: msg("Plan Ready"),
       colorClass: "text-violet-600 dark:text-violet-300/90",
       dotClass: "bg-violet-500 dark:bg-violet-300/90",
+      pulse: false,
+    };
+  }
+
+  if (
+    thread.title !== undefined &&
+    thread.settledOverride !== "settled" &&
+    hasThreadAttentionMarker(thread.title)
+  ) {
+    return {
+      label: msg("Needs Reply"),
+      colorClass: "text-indigo-600 dark:text-indigo-300/90",
+      dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
       pulse: false,
     };
   }

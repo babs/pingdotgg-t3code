@@ -15,14 +15,17 @@ describe("SidebarChromeHeader view controls", () => {
     const previousSettings = getClientSettings();
     const previousSortMode = useUiStateStore.getState().sidebarActiveSortMode;
     const previousExcluded = useUiStateStore.getState().sidebarExcludedEnvironmentIds;
+    const previousAwaitingReply = useUiStateStore.getState().sidebarAwaitingReplyFilter;
     stack.defer(() => {
       __setClientSettingsForTests(previousSettings);
       useUiStateStore.getState().setSidebarActiveSortMode(previousSortMode);
+      useUiStateStore.getState().setSidebarAwaitingReplyFilter(previousAwaitingReply);
       useUiStateStore.setState({ sidebarExcludedEnvironmentIds: previousExcluded });
     });
 
     __setClientSettingsForTests({ ...previousSettings, boringSidebarEnabled: false });
     useUiStateStore.getState().setSidebarActiveSortMode("manual");
+    useUiStateStore.getState().setSidebarAwaitingReplyFilter(false);
     useUiStateStore.setState({ sidebarExcludedEnvironmentIds: [] });
 
     await using screen = await render(
@@ -78,6 +81,17 @@ describe("SidebarChromeHeader view controls", () => {
     await expect.element(attentionItem).not.toBeInTheDocument();
 
     expect(useUiStateStore.getState().sidebarActiveSortMode).toBe("attention");
+
+    const awaitingReplyButton = screen.getByRole("button", {
+      name: "Filter threads awaiting reply",
+    });
+    await expect.element(awaitingReplyButton).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(awaitingReplyButton);
+    await expect.element(awaitingReplyButton).toHaveAttribute("aria-pressed", "true");
+    expect(useUiStateStore.getState().sidebarAwaitingReplyFilter).toBe(true);
+    await userEvent.click(awaitingReplyButton);
+    await expect.element(awaitingReplyButton).toHaveAttribute("aria-pressed", "false");
+    expect(useUiStateStore.getState().sidebarAwaitingReplyFilter).toBe(false);
   });
 
   it("shows the top-bar environment filter for multiple environments and syncs with sidebarExcludedEnvironmentIds", async () => {

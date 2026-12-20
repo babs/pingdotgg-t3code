@@ -2,6 +2,7 @@ import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { partitionThreadList, type PartitionableThread } from "./threadList.ts";
+import { isThreadAwaitingReply } from "./threadStatus.ts";
 import {
   activeSortKeys,
   activeThreadSortKey,
@@ -418,5 +419,55 @@ describe("sortActiveThreadsByMode", () => {
       "active-old",
       "active-fresh",
     ]);
+
+    const markedOld = makePartitionRow("marked-old", {
+      title: "⁉️ Needs answer",
+      createdAt: "2026-03-09T07:00:00.000Z",
+      updatedAt: "2026-03-09T07:00:00.000Z",
+      latestUserMessageAt: "2026-03-09T07:00:00.000Z",
+    });
+    const attentionResult = partitionThreadList({
+      threads: [activeFresh, markedOld, activeOld],
+      now: "2026-03-09T16:00:00.000Z",
+      activeSortMode: "attention",
+    });
+    expect(attentionResult.activeThreads.map((t) => t.id)).toEqual([
+      "marked-old",
+      "active-fresh",
+      "active-old",
+    ]);
+    expect(
+      isThreadAwaitingReply({
+        ...markedOld,
+        connectionPhase: "connected",
+        blockedOnThreadWait: false,
+      }),
+    ).toBe(true);
+    expect(
+      isThreadAwaitingReply({
+        ...markedOld,
+        settledOverride: "settled",
+        connectionPhase: "connected",
+        blockedOnThreadWait: false,
+      }),
+    ).toBe(false);
+    expect(
+      isThreadAwaitingReply(
+        {
+          ...markedOld,
+          snoozedUntil: "2026-03-10T00:00:00.000Z",
+          connectionPhase: "connected",
+          blockedOnThreadWait: false,
+        },
+        { now: "2026-03-09T16:00:00.000Z" },
+      ),
+    ).toBe(false);
+    expect(
+      isThreadAwaitingReply({
+        ...activeFresh,
+        connectionPhase: "connected",
+        blockedOnThreadWait: false,
+      }),
+    ).toBe(false);
   });
 });

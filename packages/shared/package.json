@@ -90,6 +90,10 @@
       "types": "./src/textDirection.ts",
       "import": "./src/textDirection.ts"
     },
+    "./threadAttention": {
+      "types": "./src/threadAttention.ts",
+      "import": "./src/threadAttention.ts"
+    },
     "./projectFavicon": {
       "types": "./src/projectFavicon.ts",
       "import": "./src/projectFavicon.ts"

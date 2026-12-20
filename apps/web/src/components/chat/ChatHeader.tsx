@@ -4,6 +4,11 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import {
+  displayThreadTitle,
+  hasThreadAttentionMarker,
+  setThreadAttentionMarker,
+} from "@t3tools/shared/threadAttention";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -190,7 +195,7 @@ export const ChatHeader = memo(function ChatHeader({
     setRenaming({
       environmentId: activeThreadEnvironmentId,
       threadId: activeThreadId,
-      title: activeThreadTitle,
+      title: displayThreadTitle(activeThreadTitle),
     });
   };
   const closeRename = () => {
@@ -202,16 +207,21 @@ export const ChatHeader = memo(function ChatHeader({
     if (!readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)) return;
     const resolution = resolveRenameCommit({
       title,
-      originalTitle: renamingTitle ?? activeThreadTitle,
+      originalTitle: renamingTitle ?? displayThreadTitle(activeThreadTitle),
     });
     if (resolution.action === "reject-empty") {
       toastManager.add({ type: "warning", title: gt`Thread title cannot be empty` });
       return;
     }
     if (resolution.action === "noop") return;
+    const nextTitle =
+      hasThreadAttentionMarker(activeThreadTitle) && !hasThreadAttentionMarker(resolution.title)
+        ? setThreadAttentionMarker(resolution.title, true)
+        : resolution.title;
+    if (nextTitle === activeThreadTitle) return;
     void updateThreadMetadata({
       environmentId: activeThreadEnvironmentId,
-      input: { threadId: activeThreadId, title: resolution.title },
+      input: { threadId: activeThreadId, title: nextTitle },
     }).then((result) => {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -403,17 +413,23 @@ export const ChatHeader = memo(function ChatHeader({
                 <button
                   ref={titleButtonRef}
                   type="button"
-                  aria-label={gt`Thread actions for ${{ title: activeThreadTitle }}`}
+                  aria-label={gt`Thread actions for ${{ title: displayThreadTitle(activeThreadTitle) }}`}
                   aria-haspopup="menu"
                   onClick={openMenuFromTitle}
                   onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
                   className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 />
               }
-              label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
+              label={
+                <div dir={textDirection(displayThreadTitle(activeThreadTitle))}>
+                  {displayThreadTitle(activeThreadTitle)}
+                </div>
+              }
             >
-              <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
-                <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
+              <h2 className="min-w-0" dir={textDirection(displayThreadTitle(activeThreadTitle))}>
+                <WorkspaceBreadcrumbText>
+                  {displayThreadTitle(activeThreadTitle)}
+                </WorkspaceBreadcrumbText>
               </h2>
               <ChevronDownIcon
                 aria-hidden
@@ -425,16 +441,27 @@ export const ChatHeader = memo(function ChatHeader({
             <SharedTooltipTrigger
               render={
                 <h2
-                  aria-label={activeThreadTitle}
+                  aria-label={displayThreadTitle(activeThreadTitle)}
                   className="min-w-0 flex-1"
-                  dir={textDirection(activeThreadTitle)}
+                  dir={textDirection(displayThreadTitle(activeThreadTitle))}
                 />
               }
-              label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
+              label={
+                <div dir={textDirection(displayThreadTitle(activeThreadTitle))}>
+                  {displayThreadTitle(activeThreadTitle)}
+                </div>
+              }
             >
-              <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
+              <WorkspaceBreadcrumbText>
+                {displayThreadTitle(activeThreadTitle)}
+              </WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
+          {renamingTitle === null && hasThreadAttentionMarker(activeThreadTitle) ? (
+            <Badge variant="info" size="sm">
+              <T context="thread status: marked as awaiting user reply">Needs reply</T>
+            </Badge>
+          ) : null}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger
               render={<Badge variant="info" size="sm" />}

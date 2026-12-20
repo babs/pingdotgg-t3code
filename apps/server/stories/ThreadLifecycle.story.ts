@@ -424,4 +424,40 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
       );
     },
   );
+
+  it.effect(
+    "clears a leading attention marker on user reply or settle, but keeps it on scheduled wakes",
+    () => {
+      const story = Story.make({ name: "lifecycle-attention-marker-autoclear" });
+      const t1 = Thread.ref("attention-reply");
+      const t2 = Thread.ref("attention-settle");
+      return story(
+        Story.when(Thread.create(t1, { title: "⁉️ Review PR" })),
+        Story.when(
+          Thread.send(t1, "scheduled check", {
+            scheduledTaskId: ScheduledTaskId.make("sched-attention"),
+          }),
+        ),
+        Story.turnStarts(t1, /scheduled check/),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.projection(t1, (p) => {
+          assert.equal(p.thread.title, "⁉️ Review PR");
+        }),
+
+        Story.when(Thread.send(t1, "Looks good, merge it")),
+        Story.turnStarts(t1, "Looks good, merge it"),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.projection(t1, (p) => {
+          assert.equal(p.thread.title, "Review PR");
+        }),
+
+        Story.when(Thread.create(t2, { title: "⁉️ Waiting on approval" })),
+        Story.when(Thread.settle(t2)),
+        Story.projection(t2, (p) => {
+          assert.equal(p.thread.title, "Waiting on approval");
+          assert.equal(p.thread.settledOverride, "settled");
+        }),
+      );
+    },
+  );
 });

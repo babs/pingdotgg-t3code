@@ -5,6 +5,10 @@ import {
   useSetThreadGroups,
 } from "../components/ThreadGroupDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  hasThreadAttentionMarker,
+  setThreadAttentionMarker,
+} from "@t3tools/shared/threadAttention";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
@@ -110,6 +114,9 @@ export function useThreadActionMenu(input: {
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
+  const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
+    reportFailure: false,
+  });
   const handleNewThread = useNewThreadHandler();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
@@ -162,6 +169,7 @@ export function useThreadActionMenu(input: {
         branch: thread.branch ?? null,
         isPinned: thread.pinnedAt != null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
+        isNeedsReply: hasThreadAttentionMarker(thread.title),
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
@@ -331,6 +339,21 @@ export function useThreadActionMenu(input: {
             m,
           );
           if (toast) toastManager.add(toast);
+          return;
+        }
+        case "mark-needs-reply":
+        case "clear-needs-reply": {
+          const nextTitle =
+            setThreadAttentionMarker(thread.title, action === "mark-needs-reply") ||
+            m(msg("New thread"));
+          if (nextTitle === thread.title) return;
+          const result = await updateThreadMetadata({
+            environmentId: threadRef.environmentId,
+            input: { threadId: threadRef.threadId, title: nextTitle },
+          });
+          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+            failureToast(m(msg("Failed to update thread")), squashAtomCommandFailure(result), m);
+          }
           return;
         }
         case "mark-unread":

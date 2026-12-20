@@ -3,6 +3,7 @@ import {
   ArrowRightIcon,
   ArrowUpDownIcon,
   ChartNoAxesColumnIcon,
+  MessageSquareDotIcon,
   ServerIcon,
   SettingsIcon,
 } from "lucide-react";
@@ -99,6 +100,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   environments,
   environmentMachineById,
   onExcludedEnvironmentsChange,
+  awaitingReplyCount,
+  onAwaitingReplyFilterChange,
 }: {
   isElectron: boolean;
   environments?: ReadonlyArray<{
@@ -107,6 +110,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   }>;
   environmentMachineById?: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
   onExcludedEnvironmentsChange?: (excludedIds: ReadonlySet<EnvironmentId>) => void;
+  awaitingReplyCount?: number;
+  onAwaitingReplyFilterChange?: (enabled: boolean) => void;
 }) {
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -158,6 +163,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         environments={environments}
         environmentMachineById={environmentMachineById}
         onExcludedEnvironmentsChange={onExcludedEnvironmentsChange}
+        awaitingReplyCount={awaitingReplyCount}
+        onAwaitingReplyFilterChange={onAwaitingReplyFilterChange}
       />
     </div>
   );
@@ -168,6 +175,8 @@ function SidebarViewControls({
   environments: environmentsProp,
   environmentMachineById: environmentMachineByIdProp,
   onExcludedEnvironmentsChange,
+  awaitingReplyCount,
+  onAwaitingReplyFilterChange,
 }: {
   onBackdrop: boolean;
   environments?:
@@ -175,6 +184,8 @@ function SidebarViewControls({
     | undefined;
   environmentMachineById?: ReadonlyMap<EnvironmentId, EnvironmentMachineKind> | undefined;
   onExcludedEnvironmentsChange?: ((excludedIds: ReadonlySet<EnvironmentId>) => void) | undefined;
+  awaitingReplyCount?: number | undefined;
+  onAwaitingReplyFilterChange?: ((enabled: boolean) => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -187,6 +198,24 @@ function SidebarViewControls({
   const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
   const activeSortMode = useUiStateStore((store) => store.sidebarActiveSortMode);
   const setSidebarActiveSortMode = useUiStateStore((store) => store.setSidebarActiveSortMode);
+  const awaitingReplyFilter = useUiStateStore((store) => store.sidebarAwaitingReplyFilter);
+  const setSidebarAwaitingReplyFilter = useUiStateStore(
+    (store) => store.setSidebarAwaitingReplyFilter,
+  );
+  const toggleAwaitingReplyFilter = () => {
+    const next = !awaitingReplyFilter;
+    if (onAwaitingReplyFilterChange) {
+      onAwaitingReplyFilterChange(next);
+      return;
+    }
+    useThreadSelectionStore.getState().clearSelection();
+    setSidebarAwaitingReplyFilter(next);
+  };
+  const awaitingReplyFilterLabel = awaitingReplyFilter
+    ? gt`Showing threads awaiting reply (click to show all)`
+    : awaitingReplyCount && awaitingReplyCount > 0
+      ? gt`Filter threads awaiting reply (${{ count: String(awaitingReplyCount) }})`
+      : gt`Filter threads awaiting reply`;
   const excludedSet = new Set(excludedIds);
   const hasEnvironmentFilter = environments.some((environment) =>
     excludedSet.has(environment.environmentId),
@@ -363,6 +392,33 @@ function SidebarViewControls({
           </MenuPopup>
         </Menu>
       ) : null}
+      <SharedTooltipTrigger
+        render={
+          <Button
+            aria-label={gt`Filter threads awaiting reply`}
+            aria-pressed={awaitingReplyFilter}
+            className={cn(
+              "[-webkit-app-region:no-drag]",
+              onBackdrop && "relative top-auto translate-y-0",
+            )}
+            size="icon-sm"
+            variant={
+              onBackdrop ? "media-navigation" : awaitingReplyFilter ? "secondary" : "ghost-muted"
+            }
+            onClick={toggleAwaitingReplyFilter}
+          />
+        }
+        label={awaitingReplyFilterLabel}
+        side="bottom"
+      >
+        <MessageSquareDotIcon className="size-3.5" />
+        {awaitingReplyFilter ? (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-primary"
+          />
+        ) : null}
+      </SharedTooltipTrigger>
       <Menu>
         <SharedTooltipTrigger
           render={

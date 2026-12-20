@@ -20,6 +20,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     sidebarExcludedEnvironmentIds: [],
     threadLastVisitedAtById: {},
     sidebarActiveSortMode: "manual",
+    sidebarAwaitingReplyFilter: false,
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
     ...overrides,
@@ -94,6 +95,7 @@ describe("parsePersistedState", () => {
       sidebarProjectScopeKeys: [],
       sidebarExcludedEnvironmentIds: ["studio", "offline-host"],
       sidebarActiveSortMode: "manual",
+      sidebarAwaitingReplyFilter: false,
       pullRequestMergeMethod: "merge",
     });
   });
@@ -108,6 +110,14 @@ describe("parsePersistedState", () => {
     expect(parsePersistedState({ sidebarActiveSortMode: "bogus" }).sidebarActiveSortMode).toBe(
       "manual",
     );
+    expect(
+      parsePersistedState({ sidebarAwaitingReplyFilter: true }).sidebarAwaitingReplyFilter,
+    ).toBe(true);
+    expect(
+      parsePersistedState({
+        sidebarAwaitingReplyFilter: "yes" as unknown as boolean,
+      }).sidebarAwaitingReplyFilter,
+    ).toBe(false);
   });
 });
 
@@ -209,6 +219,7 @@ describe("uiStateStore persistence", () => {
       sidebarProjectScopeKey: null,
       sidebarExcludedEnvironmentIds: ["studio"],
       sidebarActiveSortMode: "manual",
+      sidebarAwaitingReplyFilter: false,
       pullRequestMergeMethod: "merge",
     });
     expect(parsePersistedState(persisted)).toEqual({

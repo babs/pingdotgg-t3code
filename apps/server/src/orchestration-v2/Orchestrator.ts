@@ -11,6 +11,10 @@ import type {
   ThreadGroup,
 } from "@t3tools/contracts";
 import {
+  hasThreadAttentionMarker,
+  stripThreadAttentionMarker,
+} from "@t3tools/shared/threadAttention";
+import {
   latestExecutedRun,
   latestRootProviderFailure,
   orchestrationV2WorktreePending,
@@ -5843,10 +5847,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return { ...thread, archivedAt: null, updatedAt: now };
         case "thread.settle": {
           const wasPinned = thread.pinnedAt != null;
+          const cleanedTitle = hasThreadAttentionMarker(thread.title)
+            ? stripThreadAttentionMarker(thread.title).trim()
+            : "";
+          const nextTitle = cleanedTitle.length > 0 ? cleanedTitle : thread.title;
           const alreadySettled =
-            thread.settledOverride === "settled" && thread.settledAt !== null && !wasPinned;
+            thread.settledOverride === "settled" &&
+            thread.settledAt !== null &&
+            !wasPinned &&
+            nextTitle === thread.title;
           return {
             ...thread,
+            title: nextTitle,
             settledOverride: "settled",
             settledAt: alreadySettled ? thread.settledAt : (command.settledAt ?? now),
             // Settled threads refuse recovery, so an armed resume would stay hidden until un-settled.
@@ -8631,6 +8643,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: thread,
       });
       projection = applyToProjection(projection, event);
+    }
+    const userAuthoredReply =
+      !automaticWake &&
+      command.createdBy === "user" &&
+      command.idleCompaction === undefined &&
+      command.senderThreadId === undefined &&
+      command.linkedSender === undefined;
+    if (userAuthoredReply && hasThreadAttentionMarker(projection.thread.title)) {
+      const cleanedTitle = stripThreadAttentionMarker(projection.thread.title).trim();
+      if (cleanedTitle.length > 0) {
+        const now = yield* DateTime.now;
+        const thread: OrchestrationV2AppThread = {
+          ...projection.thread,
+          title: cleanedTitle,
+          updatedAt: now,
+        };
+        const event = yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: command.threadId,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: thread,
+        });
+        projection = applyToProjection(projection, event);
+      }
     }
     const userMessages = projection.messages.filter((message) => message.role === "user");
     // The recent runs can hold only a `/compact` while an older prompt
