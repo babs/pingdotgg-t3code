@@ -11,7 +11,7 @@ The branch is an upstream release tag (`v0.1.17`) plus the commits below, rebase
 | Same for thread toasts (actions and descriptions), sidebar search, and command palette             | [#46044](https://github.com/pingdotgg/t3code/pull/46044)                   |
 | Hovering a quote highlights the quoted passage, without scrolling                                  | [Discussion #53876](https://github.com/pingdotgg/t3code/discussions/53876) |
 | Passages a draft quotes stay softly tinted; chips highlight and preview notes on hover             | [Discussion #53876](https://github.com/pingdotgg/t3code/discussions/53876) |
-| Double-click a word in a reply, or double-click and drag, cites it at once                         | [Discussion #53876](https://github.com/pingdotgg/t3code/discussions/53876) |
+| Hold Shift while selecting text in a reply (drag or double-click) to cite it at once               | [Discussion #53876](https://github.com/pingdotgg/t3code/discussions/53876) |
 | Sent citations are underlined in place and preview their notes on passage hover                    | local                                                                      |
 | Suppress low-memory warnings while host RAM is free and agents sit far below their limit           | [#53731](https://github.com/pingdotgg/t3code/pull/53731)                   |
 | Top-bar compact `F`/`B` (Fancy/Boring) click-anywhere toggle, sort menu, and env filter            | local (env filter synced with upstream `#25069`)                           |
