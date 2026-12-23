@@ -102,6 +102,7 @@ describe("createInboxReturnTracker", () => {
     { hasPendingApprovals: true },
     { runtime: thread("a", true).runtime, pendingGuestMessageCount: 1 },
     { pinnedAt: "2026-06-01T00:00:01Z" },
+    { title: "⁉️ Needs answer" },
   ])("ends a grace immediately for attention or manual placement: %j", (change) => {
     const tracker = createInboxReturnTracker();
     tracker.observe([thread("a", true)]);
@@ -110,6 +111,12 @@ describe("createInboxReturnTracker", () => {
     expect(tracker.isWorking(thread("a", false))).toBe(false);
     expect(tracker.returnedAt(thread("a", false))).toBe(10_000);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("pulls a running thread out of Working when marked needs-reply", () => {
+    const running = { ...thread("a", true), title: "⁉️ Confirm deploy" };
+    expect(isThreadWorking(thread("a", true))).toBe(true);
+    expect(isThreadWorking(running)).toBe(false);
   });
 
   it("keeps manual placement until the next return, even above a thread moved to the top", () => {

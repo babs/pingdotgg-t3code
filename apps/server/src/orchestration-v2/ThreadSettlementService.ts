@@ -7,6 +7,7 @@ import { resolveProjectScripts, settleProjectScript } from "@t3tools/shared/proj
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import { CommandId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { hasThreadAttentionMarker } from "@t3tools/shared/threadAttention";
 import {
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
@@ -253,6 +254,7 @@ export function isAutoSettlementCandidate(
     return false;
   }
   if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return false;
+  if (hasThreadAttentionMarker(thread.title)) return false;
   if (thread.pendingRuntimeRequest !== null) return false;
   // A guest is waiting on the owner; settling would hide the Request.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
