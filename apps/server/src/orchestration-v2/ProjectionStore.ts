@@ -266,6 +266,7 @@ export type ProjectionSettlementCandidate = Pick<
   OrchestrationV2ThreadShell,
   | "id"
   | "projectId"
+  | "title"
   | "branch"
   | "worktreePath"
   | "lineage"

@@ -190,6 +190,26 @@ describe("resolveThreadStatusPill", () => {
     ).toMatchObject({ label: "Plan Ready", pulse: false });
   });
 
+  it("shows Needs Reply above Waiting when background work is active on a flagged thread", () => {
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          ...baseThread,
+          title: "⁉️ Waiting for approval",
+          latestRun: makeLatestRun(),
+          runtime: {
+            ...baseThread.runtime,
+            status: "completed",
+            activeRunId: null,
+          },
+          pendingBackgroundTasks: [
+            { taskId: "bg-1", kind: "monitor", awaited: true, description: "Watching CI" },
+          ],
+        },
+      }),
+    ).toMatchObject({ label: "Needs Reply", pulse: false });
+  });
+
   it("shows completed when there is an unseen completion and no active blocker", () => {
     expect(
       resolveThreadStatusPill({

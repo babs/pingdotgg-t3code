@@ -460,4 +460,45 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
       );
     },
   );
+
+  it.effect(
+    "auto-marks needs-reply when a completed run ends with a question or gate, and skips plain replies",
+    () => {
+      const story = Story.make({ name: "lifecycle-attention-marker-automark" });
+      const tQuestion = Thread.ref("attention-question");
+      const tPlain = Thread.ref("attention-plain");
+      return story(
+        Story.when(Thread.create(tQuestion, { title: "Deploy service" })),
+        Story.when(Thread.send(tQuestion, "Prepare the release")),
+        Story.turnStarts(tQuestion, "Prepare the release"),
+        Story.emit(
+          Provider.assistantMessage(
+            tQuestion,
+            "Proposed: `git push origin main`. Awaiting your go-ahead.",
+          ),
+        ),
+        Story.emit(Provider.turnCompleted(tQuestion)),
+        Story.projection(tQuestion, (p) => {
+          assert.equal(p.thread.title, "⁉️ Deploy service");
+        }),
+
+        Story.when(Thread.send(tQuestion, "go")),
+        Story.turnStarts(tQuestion, "go"),
+        Story.emit(Provider.assistantMessage(tQuestion, "Pushed and green.")),
+        Story.emit(Provider.turnCompleted(tQuestion)),
+        Story.projection(tQuestion, (p) => {
+          assert.equal(p.thread.title, "Deploy service");
+        }),
+
+        Story.when(Thread.create(tPlain, { title: "Run tests" })),
+        Story.when(Thread.send(tPlain, "Run unit tests")),
+        Story.turnStarts(tPlain, "Run unit tests"),
+        Story.emit(Provider.assistantMessage(tPlain, "All 42 tests passed.")),
+        Story.emit(Provider.turnCompleted(tPlain)),
+        Story.projection(tPlain, (p) => {
+          assert.equal(p.thread.title, "Run tests");
+        }),
+      );
+    },
+  );
 });

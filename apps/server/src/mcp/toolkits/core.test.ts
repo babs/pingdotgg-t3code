@@ -227,6 +227,53 @@ const layerOrchestratorServer = (options: CoreSupportOptions = {}) =>
     Layer.provide(layerCoreSupport(options)),
   );
 
+it.effect("toggles needs-reply attention marker via t3_thread_organize", () => {
+  const target = ThreadId.make("needs-reply-thread");
+  const dispatched: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (action: "mark_needs_reply" | "clear_needs_reply") =>
+      server
+        .callTool({ name: "t3_thread_organize", arguments: { action, threadId: target } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    const marked = yield* call("mark_needs_reply");
+    expect(marked.isError).toBe(false);
+
+    const markedAgain = yield* call("mark_needs_reply");
+    expect(markedAgain.isError).toBe(false);
+
+    const cleared = yield* call("clear_needs_reply");
+    expect(cleared.isError).toBe(false);
+
+    expect(dispatched).toMatchObject([
+      { type: "thread.metadata.update", threadId: target, title: "⁉️ Seed thread" },
+      { type: "thread.metadata.update", threadId: target, title: "⁉️ Seed thread" },
+      { type: "thread.metadata.update", threadId: target, title: "Seed thread" },
+    ]);
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [
+          {
+            ...McpToolAccessTestkit.liveThreadShell(target, { runtimeMode: "auto" }),
+            title: "Seed thread",
+          },
+        ],
+        wrapThreads: (real) => ({
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+            }).pipe(Effect.andThen(real.dispatch(command))),
+        }),
+      }),
+    ),
+  );
+});
+
 it.effect("checks capability through the production registration", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;

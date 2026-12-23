@@ -124,6 +124,25 @@ describe("isAutoSettlementCandidate", () => {
     ).toBe(false);
   });
 
+  it("blocks auto-settlement while a thread carries the needs-reply attention marker", () => {
+    const flagged = shell({
+      title: "⁉️ Waiting on decision",
+      pullRequests: [persistedLink("merged", at(-5 * 60_000))],
+      latestUserMessageAt: at(-10 * DAY_MS),
+      latestRunCompletedAt: at(-10 * DAY_MS),
+    });
+    expect(ThreadSettlementService.isAutoSettlementCandidate(flagged, NOW_MS)).toBe(false);
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        thread: flagged,
+        pullRequest: null,
+        nowMs: NOW_MS,
+        autoSettleAfterDays: 3,
+        autoSettleOnMerge: true,
+      }),
+    ).toBeNull();
+  });
+
   it("keeps snoozed threads snoozed until a fresh failure or timer wake", () => {
     const snoozed = shell({
       snoozedUntil: at(60 * 60 * 1_000),

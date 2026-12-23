@@ -16,6 +16,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
+import { setThreadAttentionMarker } from "@t3tools/shared/threadAttention";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -530,6 +531,19 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         case "mark_unread":
           command = { ...common, type: "thread.mark-unread" };
           break;
+        case "mark_needs_reply":
+        case "clear_needs_reply": {
+          const nextTitle = setThreadAttentionMarker(
+            projection.thread.title,
+            input.action === "mark_needs_reply",
+          );
+          command = {
+            ...common,
+            type: "thread.metadata.update",
+            title: nextTitle.length > 0 ? nextTitle : projection.thread.title,
+          };
+          break;
+        }
         case "pin": {
           // Always send a key, as the client does: the reducer ignores it for a
           // thread that is already pinned, and a projection read before this

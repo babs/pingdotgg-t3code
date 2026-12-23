@@ -11,9 +11,12 @@ import type {
   ThreadGroup,
 } from "@t3tools/contracts";
 import {
+  assistantReplyNeedsUserResponse,
   hasThreadAttentionMarker,
+  setThreadAttentionMarker,
   stripThreadAttentionMarker,
 } from "@t3tools/shared/threadAttention";
+import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import {
   latestExecutedRun,
   latestRootProviderFailure,
@@ -3975,6 +3978,84 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   // The title model cannot hear a voice message, so a thread opened by one is named from metadata
   // alone. Once the first reply shows what was asked, title the thread again from the conversation.
+  const autoMarkNeedsReplyAfterRun = Effect.fn("Orchestrator.autoMarkNeedsReplyAfterRun")(
+    function* (threadId: ThreadId, run: OrchestrationV2Run) {
+      if (run.status !== "completed") return;
+      const { thread, runs, messages, turnItems } = yield* projectionStore.getThreadRecords(
+        threadId,
+        ["runs", "messages", "turnItems"],
+        {
+          messageIds: [run.userMessageId],
+          turnItemRunIds: [run.id],
+          turnItemTypes: ["assistant_message", "dynamic_tool"],
+        },
+      );
+      if (
+        thread.deletedAt !== null ||
+        thread.archivedAt !== null ||
+        thread.settledOverride === "settled" ||
+        !isListedThreadLineage(thread.lineage) ||
+        hasThreadAttentionMarker(thread.title) ||
+        messages[0]?.idleCompaction !== undefined
+      ) {
+        return;
+      }
+      if (
+        runs.some(
+          (candidate) =>
+            candidate.id !== run.id && (isActiveRun(candidate) || candidate.status === "queued"),
+        )
+      ) {
+        return;
+      }
+      const explicitlySuppressed = turnItems.some((item) => {
+        if (item.type !== "dynamic_tool") return false;
+        if (resolveT3McpToolId(item.toolName) !== "t3_thread_organize") return false;
+        if (typeof item.input !== "object" || item.input === null || Array.isArray(item.input)) {
+          return false;
+        }
+        const targetThreadId = Reflect.get(item.input, "threadId");
+        if (typeof targetThreadId === "string" && targetThreadId !== threadId) return false;
+        const action = Reflect.get(item.input, "action");
+        return (
+          action === "clear_needs_reply" ||
+          action === "settle" ||
+          action === "archive" ||
+          action === "snooze"
+        );
+      });
+      if (explicitlySuppressed) return;
+      const lastReply = turnItems
+        .filter(
+          (
+            item,
+          ): item is Extract<OrchestrationV2TurnItem, { readonly type: "assistant_message" }> =>
+            item.type === "assistant_message" &&
+            item.delivery !== "async" &&
+            item.text.trim().length > 0,
+        )
+        .toSorted((left, right) => left.ordinal - right.ordinal)
+        .at(-1);
+      if (lastReply === undefined || !assistantReplyNeedsUserResponse(lastReply.text)) return;
+      const nextTitle = setThreadAttentionMarker(thread.title, true);
+      if (nextTitle === thread.title) return;
+      const now = yield* DateTime.now;
+      yield* writeSystemEvents([
+        {
+          type: "thread.metadata-updated",
+          threadId,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...thread,
+            title: nextTitle,
+            updatedAt: now,
+          },
+        },
+      ]);
+    },
+  );
+
   const retitleVoiceThread = Effect.fn("Orchestrator.retitleVoiceThread")(function* (
     threadId: ThreadId,
     run: OrchestrationV2Run,
@@ -6031,9 +6112,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     snooze: command.limitRecovery.snooze ?? previousRecovery?.snooze ?? false,
                     requestId: command.commandId,
                   };
+          const attentionOnlyTitleChange =
+            command.title !== undefined &&
+            stripThreadAttentionMarker(command.title) === stripThreadAttentionMarker(thread.title);
           return {
             ...thread,
-            ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
+            ...(command.title === undefined
+              ? {}
+              : attentionOnlyTitleChange
+                ? { title: command.title }
+                : { title: command.title, titleRenamed: true }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
@@ -6081,7 +6169,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 }),
             ...(command.regenerateTitle === true
               ? { titleRegeneration: { requestId: command.commandId, startedAt: now } }
-              : command.regenerateTitle === false || command.title !== undefined
+              : command.regenerateTitle === false ||
+                  (command.title !== undefined && !attentionOnlyTitleChange)
                 ? { titleRegeneration: null }
                 : {}),
             updatedAt: now,
@@ -6437,7 +6526,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ? thread.titleRenamed === true
                     ? {}
                     : { titleRenamed: false }
-                  : { title: command.title, titleRenamed: false }),
+                  : {
+                      title: hasThreadAttentionMarker(thread.title)
+                        ? setThreadAttentionMarker(command.title, true)
+                        : command.title,
+                      titleRenamed: false,
+                    }),
                 ...(command.outcome === undefined
                   ? {}
                   : {
@@ -19711,6 +19805,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* threadDispatch.withLock(threadId, retitleVoiceThread(threadId, run)).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("Failed to retitle a voice thread", {
+              threadId,
+              runId: run.id,
+              cause,
+            }),
+          ),
+        );
+        yield* threadDispatch.withLock(threadId, autoMarkNeedsReplyAfterRun(threadId, run)).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to auto-mark needs-reply after run", {
               threadId,
               runId: run.id,
               cause,
