@@ -8,7 +8,8 @@ import {
   SettingsIcon,
   GiftIcon,
 } from "lucide-react";
-import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { ReactNode } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { memo, useState } from "react";

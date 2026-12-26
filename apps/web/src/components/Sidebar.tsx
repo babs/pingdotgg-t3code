@@ -1278,7 +1278,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             : thread,
         );
   const visibleThreadsForCount = filterVisibleThreadListThreads(baseListedThreads, {
-    scopedProjectKeys: chosenScopeProjectKeys,
+    scopedProjectKeys: chosenProjectScope.scopedProjectKeys,
     delegatedUnderParent,
   });
   const awaitingReplyClock = useSnoozeWakeClock(baseListedThreads);
